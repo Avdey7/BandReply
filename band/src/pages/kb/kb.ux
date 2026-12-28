@@ -1,0 +1,668 @@
+<template>
+  <!-- Касания ловит один слой на весь экран: координаты сразу совпадают с пикселями экрана. -->
+  <div class="root" @touchstart="onStart" @touchmove="onMove" @touchend="onEnd" @touchcancel="onCancel" @swipe="onSwipe" @longpress="onLong">
+    <text class="abs top">{{top}}</text>
+    <text class="abs name">{{name}}</text>
+    <div class="abs line"><text class="abs run" style="left: {{runX}}px; width: {{runW}}px;">{{shown}}</text></div>
+    <text class="abs more m1">{{moreL}}</text>
+    <text class="abs more m2">{{moreR}}</text>
+    <text class="abs key" for="{{keys}}" style="left: {{$item.l}}px; top: {{$item.t}}px; width: {{$item.w}}px; height: {{$item.h}}px; font-size: {{$item.f}}px; color: {{$item.k}};">{{$item.c}}</text>
+    <div class="abs b b1"><text class="btxt">{{langText}}</text></div>
+    <div class="abs b b2"><text class="btxt">{{modeText}}</text></div>
+    <div class="abs b b3"><text class="btxt">{{markText}}</text></div>
+    <div class="abs b b4"><text class="btxt">←</text></div>
+    <div class="abs send"><text class="sendtxt">{{sendText}}</text></div>
+    <!-- Список сообщений и чтение лежат поверх клавиатуры: она уже готова и открывается сразу. -->
+    <div class="abs over" if="{{view !== 'kb'}}">
+      <text class="abs head">{{head}}</text>
+      <div class="abs card" for="{{cards}}" style="top: {{$item.t}}px;">
+        <text class="abs cwho">{{$item.who}}</text>
+        <text class="abs ctext">{{$item.text}}</text>
+      </div>
+      <text class="abs hint" if="{{view === 'list'}}">{{hint}}</text>
+      <div class="abs body" if="{{view === 'read'}}"><text class="abs full" style="top: {{fullY}}px; height: {{fullH}}px;">{{full}}</text></div>
+      <div class="abs send"><text class="sendtxt">{{pill}}</text></div>
+    </div>
+  </div>
+</template>
+<script>
+import app from '@system.app'
+import vibrator from '@system.vibrator'
+import storage from '@system.storage'
+import { decode, layout, learn, plain, pretty, KH } from '../../common/decoder.js'
+import { widthOf } from '../../common/width.js'
+import * as link from '../../common/link.js'
+
+const TOP = 84
+const HEIGHT = 316
+const FAR = 60 // на столько пикселей вбок надо провести: вправо выход, влево стереть слово целиком
+const EDGE = 18 // жест выхода по буквам начинается у самого левого края
+const LINE = 158 // видимая ширина строки с текстом
+const FONT = 28
+const HOLD = 400 // через столько миллисекунд зажатая «←» начинает стирать сама
+const LETTERS = 12 // сначала по букве, после стольких букв словами
+const OWN_MAX = 80 // сколько своих слов помнить на каждый язык
+const PAGE = 3 // сколько сообщений видно сразу
+const CARD = 74 // верх первой карточки
+const STEP = 122
+const BODY = 366 // видимая высота текста при чтении
+const VOWEL = '#ffc94d'
+const DIGITS = '1234567890'.split('').map((c, i) => ({
+  c: c, x: ((c === '0' ? 1 : i % 3) + 0.5) * 70.6, y: ((c === '0' ? 3 : Math.floor(i / 3)) + 0.5) * 79
+}))
+const ASK = ' как где когда что чего кто почему зачем куда откуда сколько какой какая какие во ты how where when what who why which are can do did is will could would '
+// Ничто не должно выходить за 0..212: иначе страница становится прокручиваемой и ёрзает под пальцем.
+const place = (list, size, w) => list.map(k => ({
+  c: k.c, w: w, l: Math.max(0, Math.min(212 - w, Math.round(k.x - w / 2))),
+  t: TOP + Math.round(k.y) - Math.round(size * 0.7), f: size, h: Math.round(size * 1.4), k: k.vowel ? VOWEL : '#ffffff'
+}))
+const AREAS = [['lang', 8, 403, 49, 51], ['mode', 57, 403, 49, 51], ['mark', 106, 403, 49, 51], ['del', 155, 403, 49, 51], ['send', 40, 455, 132, 50]]
+
+export default {
+  private: { view: 'list', head: '0.9.0', cards: [], hint: 'Связываюсь с телефоном…', full: '', fullY: 0, fullH: 40, pill: 'Клавиатура', sendText: 'Готово', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
+
+  onInit() {
+    this.words = []
+    this.alts = [] // варианты последнего слова, по кругу
+    this.lang = 'ru'
+    this.path = null
+    this.drag = null
+    this.from = null
+    this.timer = null
+    this.erased = null
+    this.steps = 0
+    this.area = null
+    this.tapping = false
+    this.num = false
+    this.finished = false
+    this.gone = false
+    this.closed = false
+    this.t0 = 0
+    this.lastKb = 0
+    this.items = []
+    this.first = 0 // с какого сообщения начинается список на экране
+    this.to = null // кому отвечаем
+    this.sending = null
+    this.retry = null
+    this.touch = null
+    this.wait = []
+    this.dead = false
+    this.own = { ru: {}, en: {} }
+    this.showKeys()
+    this.draw()
+    this.load('own', v => {
+      if (!v || !v.ru || !v.en) return
+      this.own = v
+      learn('ru', v.ru)
+      learn('en', v.en)
+    })
+    this.load('lang', v => { if (v === 'en' && !this.path) { this.lang = v; this.showKeys() } })
+    this.load('draft', v => {
+      // Черновик помнит, кому он: чужому собеседнику его показывать нельзя.
+      if (!v || !Array.isArray(v.words)) return
+      this.kept = { id: String(v.id || ''), words: v.words.filter(x => typeof x === 'string'), r: v.r && v.r.n ? v.r : null }
+    })
+    link.open(m => this.onPhone(m))
+  },
+  onDestroy() { this.dead = true; this.stopHold(); link.close() },
+
+  // ---------------- Телефон ----------------
+  onPhone(m) {
+    if (this.dead) return
+    if (m.t === 'list') link.heard()
+    // Под пальцем список не переставляем: иначе откроется не то сообщение.
+    if (this.touch) { this.wait.push(m); return }
+    if (m.t === 'list') {
+      this.items = (Array.isArray(m.items) ? m.items : []).filter(x => x && x.id && x.who && x.text)
+      this.hint = m.on === false ? 'Включи в телефоне доступ BandReply к уведомлениям' : this.items.length ? '' : 'Новых сообщений нет'
+      if (this.view === 'list') { this.first = 0; this.head = 'Сообщения'; this.showList() }
+    } else if (m.t === 'new' && m.item && m.item.id && m.item.who && m.item.text) {
+      this.items = [m.item].concat(this.items.filter(x => x.id !== m.item.id)).slice(0, 6)
+      this.hint = ''
+      if (this.view === 'list') this.showList()
+      try { vibrator.vibrate({ mode: 'short' }) } catch (e) {}
+    } else if (m.t === 'none') {
+      if (this.view === 'list') this.head = 'Нет связи'
+      this.hint = this.items.length ? '' : 'Нажми сюда, чтобы попробовать ещё раз'
+    } else if (this.sending && m.n === this.sending.n) {
+      link.answered()
+      if (m.t === 'ok') this.sent()
+      else if (m.t === 'no') this.notSent(m.why === 'old' || m.why === 'closed' ? 'Уже закрыто' : 'Не ушло', true)
+      else if (m.t === 'late') this.notSent('Нет ответа', false)
+    }
+  },
+  sent() {
+    this.sending = null
+    this.retry = null
+    this.kept = null
+    if (this.view !== 'kb') {
+      // Человек уже ушёл к списку, ответ дошёл без него.
+      if (this.view === 'list') this.head = 'Отправлено'
+      this.save('draft', '')
+      try { vibrator.vibrate({ mode: 'short' }) } catch (e) {}
+      return
+    }
+    this.finished = true
+    this.alts = []
+    this.remember()
+    this.saveDraft()
+    this.name = 'Отправлено'
+    this.sendText = 'Готово'
+    try { vibrator.vibrate({ mode: 'short' }) } catch (e) {}
+    setTimeout(() => { if (!this.dead && !this.gone && this.finished && this.view === 'kb') this.back() }, 1300)
+  },
+  // Текст остаётся на месте. Если телефон промолчал, повтор того же текста идёт под тем же номером и двойным не станет.
+  notSent(why, sure) {
+    this.retry = sure ? null : this.sending
+    this.sending = null
+    if (this.view === 'kb') { this.name = why; this.sendText = 'Ещё раз' } else if (this.view === 'list') this.head = why
+    try { vibrator.vibrate({ mode: 'long' }) } catch (e) {}
+  },
+  send() {
+    // Собирать надо из слов: на экране в конце стоит курсор.
+    const text = this.text()
+    const r = this.retry
+    this.sending = r && r.id === this.to.id && r.text === text ? r : { id: this.to.id, text: text, n: Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36) }
+    this.saveDraft()
+    this.name = 'Отправляю…'
+    this.sendText = '…'
+    link.reply(this.sending.id, this.sending.n, text)
+  },
+
+  // ---------------- Список и чтение ----------------
+  showList() {
+    this.cards = this.items.slice(this.first, this.first + PAGE).map((x, i) => ({ t: CARD + i * STEP, who: x.who, text: x.text }))
+    if (this.view !== 'list') this.view = 'list'
+    this.pill = this.items.length > PAGE ? (this.first ? 'К новым' : 'Ещё ' + (this.items.length - PAGE)) : 'Клавиатура'
+      },
+  read(item) {
+    this.to = item
+    this.head = item.who
+    this.cards = []
+    this.full = item.text
+    // Сколько строк займёт текст: браслет этого не скажет, считаем по ширине букв.
+    let lines = 1
+    let w = 0
+    item.text.split(' ').forEach(x => {
+      const q = widthOf(x + ' ', 25)
+      if (w && w + q > 184) { lines++; w = 0 }
+      w += q
+      while (w > 190) { lines++; w -= 184 }
+    })
+    this.fullH = (lines + 1) * 34
+    this.fullY = 0
+    this.pill = 'Ответить'
+    this.view = 'read'
+  },
+  write(item) {
+    if (this.sending) return // предыдущий ответ ещё в пути, это до девяти секунд
+    this.to = item
+    const id = item ? item.id : ''
+    const k = this.kept && this.kept.id === id ? this.kept : null
+    this.words = k ? k.words.slice() : []
+    this.alts = []
+    this.erased = null
+    this.retry = (k && k.r) || null
+    this.finished = false
+    this.tapping = false
+    this.t0 = 0
+    this.top = ''
+    this.name = item ? item.who : ''
+    this.sendText = item ? 'Отправить' : 'Готово'
+    this.draw()
+    this.cards = []
+    this.view = 'kb'
+  },
+  // На шаг назад: из ответа и чтения к списку, из списка наружу.
+  back() {
+    if (this.view === 'list') { this.leave(); return }
+    if (this.view === 'kb') {
+      this.stopHold()
+      this.saveDraft()
+    }
+    this.path = null
+    this.drag = null
+    this.to = null
+    this.head = this.sending ? 'Отправляю…' : 'Сообщения'
+    this.showList()
+  },
+  overTouch(p, q) {
+    const dx = this.side(p, q)
+    const dy = q.y - p.y
+    if (dx > 0) { this.back(); return }
+    if (this.view === 'list' && Math.abs(dy) > FAR && this.items.length > PAGE) { this.first = dy < 0 ? PAGE : 0; this.showList(); return }
+    if (Math.abs(q.x - p.x) + Math.abs(dy) > 24) return
+    if (this.view === 'read') { this.write(this.to); return }
+    if (p.y >= 450) {
+      if (this.items.length > PAGE) { this.first = this.first ? 0 : PAGE; this.showList() }
+      else this.write(null)
+      return
+    }
+    const i = Math.floor((p.y - CARD) / STEP)
+    const item = p.y >= CARD && i < PAGE ? this.items[this.first + i] : null
+    if (item) this.read(item)
+    else if (!this.items.length || this.head === 'Нет связи') { this.head = 'Сообщения'; this.hint = 'Связываюсь с телефоном…'; link.hello(0) }
+  },
+
+  load(key, done) {
+    try {
+      storage.get({ key: key, success: v => { try { if (v) done(JSON.parse(v)) } catch (e) {} } })
+    } catch (e) {}
+  },
+  save(key, value, done) {
+    try { storage.set({ key: key, value: JSON.stringify(value), complete: () => { if (done) done() } }) } catch (e) { if (done) done() }
+  },
+
+  showKeys() {
+    const L = layout(this.lang)
+    this.keys = this.num ? place(DIGITS, 56, 60) : place(L.keys, L.size, L.box)
+    this.langText = this.lang === 'ru' ? 'en' : 'ру'
+    this.modeText = this.num ? (this.lang === 'ru' ? 'абв' : 'abc') : '123'
+  },
+
+  // ---------------- Выход ----------------
+  side(a, b) {
+    const dx = b.x - a.x
+    return Math.abs(dx) > FAR && Math.abs(dx) > Math.abs(b.y - a.y) * 1.5 ? dx : 0
+  },
+  // Прямое движение от левого края вправо по буквам. Проверено по словарям: с ним
+  // совпадает только английское «all», поэтому ряд «a…l» не считается.
+  fromEdge(p) {
+    const a = p[0]
+    const z = p[p.length - 1]
+    if (a.x > EDGE || z.x - a.x < 110) return false
+    if (this.lang === 'en' && !this.num && Math.abs(a.y - 132) < 24) return false
+    let lo = a.y
+    let hi = a.y
+    let far = a.x
+    for (let i = 1; i < p.length; i++) {
+      lo = Math.min(lo, p[i].y)
+      hi = Math.max(hi, p[i].y)
+      if (far - p[i].x > 15) return false
+      far = Math.max(far, p[i].x)
+    }
+    return hi - lo <= 35
+  },
+  // Все способы выхода сходятся сюда. Сначала сохраняем черновик, потом закрываем приложение.
+  leave() {
+    if (this.gone) return
+    this.gone = true
+    this.stopHold()
+    this.top = ''
+    this.keep()
+    this.save('draft', this.kept || '', () => this.quit())
+    setTimeout(() => this.quit(), 300)
+  },
+  quit() {
+    if (this.closed) return
+    this.closed = true
+    try { app.terminate() } catch (e) { try { this.$app.exit() } catch (x) {} }
+  },
+  // Запоминаем недописанное вместе с тем, кому оно. В списке и при чтении черновик не трогаем.
+  keep() {
+    if (this.view === 'kb') this.kept = !this.finished && this.words.length ? { id: this.to ? this.to.id : '', words: this.words.slice(), r: this.sending || this.retry } : null
+  },
+  busy() { return !!(this.path || this.drag) || Date.now() - this.lastKb < 600 },
+  // Системный жест «назад»: на буквах гасим, в остальных местах выходим сами.
+  onBackPress() {
+    if (this.view !== 'kb') { if (!this.touch && Date.now() - this.lastKb > 600) this.back() }
+    else if (!this.busy()) this.exit()
+    return true
+  },
+  // Обработчик нужен, чтобы система не тянула страницу за пальцем.
+  onSwipe(e) {
+    if (e && e.direction === 'right' && this.view === 'kb' && !this.busy() && this.from) this.exit()
+  },
+  // Недописанный текст переживает случайный выход. После «Готово» он стирается.
+  saveDraft() { this.keep(); this.save('draft', this.kept || '') },
+  // Свайп вправо с клавиатуры: из ответа к списку, без адресата сразу наружу.
+  exit() {
+    if (this.to) { this.lastKb = Date.now(); this.from = null; this.back() } else this.leave()
+  },
+
+  // ---------------- Касания ----------------
+  hold(e) {
+    try { if (e.stopPropagation) e.stopPropagation() } catch (x) {}
+    try { if (e.preventDefault) e.preventDefault() } catch (x) {}
+  },
+  point(e) {
+    const t = (e && e.touches && e.touches[0]) || (e && e.changedTouches && e.changedTouches[0])
+    if (!t) return null
+    const x = t.clientX !== undefined ? t.clientX : t.pageX
+    const y = t.clientY !== undefined ? t.clientY : t.pageY
+    return typeof x === 'number' && typeof y === 'number' ? { x: x, y: y } : null
+  },
+  near(p) {
+    if (this.num) {
+      let best = null
+      let d = 1e9
+      for (let i = 0; i < DIGITS.length; i++) {
+        const dx = DIGITS[i].x - p.x
+        const dy = DIGITS[i].y - p.y
+        if (dx * dx + dy * dy < d) { d = dx * dx + dy * dy; best = DIGITS[i].c }
+      }
+      return best
+    }
+    const line = layout(this.lang).grid[Math.max(0, Math.min(5, Math.floor(p.y / KH)))]
+    let key = line[0]
+    for (let i = 1; i < line.length; i++) if (Math.abs(line[i].x - p.x) < Math.abs(key.x - p.x)) key = line[i]
+    return key.c
+  },
+
+  onStart(e) {
+    this.hold(e)
+    this.stopHold()
+    const p = this.point(e)
+    if (!p) return
+    this.area = null
+    this.path = null
+    this.drag = null
+    this.from = null
+    this.last = p
+    if (this.view !== 'kb') { this.touch = { x: p.x, y: p.y, from: this.fullY }; return }
+    if (p.y >= 34 && p.y < 80 && !this.sending) { this.drag = { x: p.x, y: p.y, from: this.runX, moved: false, at: Date.now() }; return }
+    if (this.sending || (this.finished && this.to)) { this.from = p; return } // пока ответ в пути, текст не меняется
+    if (p.y >= TOP && p.y < TOP + HEIGHT) {
+      this.begin()
+      this.path = [{ x: p.x, y: p.y - TOP }]
+      this.letter = this.near(this.path[0])
+      this.name = ''
+      this.top = this.letter
+      return
+    }
+    for (let i = 0; i < AREAS.length; i++) {
+      const a = AREAS[i]
+      if (p.x >= a[1] && p.x < a[1] + a[3] && p.y >= a[2] && p.y < a[2] + a[4]) this.area = a[0]
+    }
+    this.from = p
+    this.steps = 0
+    if (this.area === 'del') this.timer = setTimeout(() => this.eraseMore(), HOLD)
+  },
+
+  stopHold() {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null }
+  },
+
+  // Зажатая «←» стирает сама: сначала буквы, потом целые слова, пока палец не поднят.
+  // Запускает таймер или событие системы longpress, смотря что придёт раньше.
+  onLong() {
+    if (this.area === 'del' && !this.steps) { this.stopHold(); this.eraseMore() }
+  },
+
+  eraseMore() {
+    this.timer = null
+    if (this.area !== 'del' || !this.words.length) return
+    if (!this.steps) {
+      const before = this.finished ? null : this.words.slice()
+      this.press('del')
+      this.erased = before
+      try { vibrator.vibrate({ mode: 'short' }) } catch (e) {}
+    } else {
+      const before = this.erased
+      this.press(this.steps < LETTERS ? 'del' : 'word')
+      this.erased = before
+    }
+    this.steps++
+    if (this.words.length) this.timer = setTimeout(() => this.eraseMore(), this.steps < LETTERS ? 90 : 280)
+  },
+
+  onMove(e) {
+    this.hold(e)
+    const p = this.point(e)
+    if (!p) return
+    this.last = p
+    if (this.touch) {
+      if (this.view === 'read' && this.fullH > BODY) {
+        const y = Math.round(Math.max(BODY - this.fullH, Math.min(0, this.touch.from + p.y - this.touch.y)))
+        if (y !== this.fullY) this.fullY = y
+      }
+      return
+    }
+    if (this.drag) {
+      if (Math.abs(p.x - this.drag.x) > 8) this.drag.moved = true
+      if (this.drag.moved) this.moveLine(this.drag.from + p.x - this.drag.x)
+      return
+    }
+    if (this.timer && this.from && Math.abs(p.x - this.from.x) + Math.abs(p.y - this.from.y) > 50) this.stopHold()
+    if (!this.path) return
+    const q = { x: p.x, y: p.y - TOP }
+    const l = this.path[this.path.length - 1]
+    if (Math.abs(q.x - l.x) + Math.abs(q.y - l.y) < 3) return
+    this.path.push(q)
+    // Экран трогаем, только когда палец перешёл на другую букву.
+    const c = this.near(q)
+    if (c !== this.letter) { this.letter = c; this.top = c }
+  },
+
+  onEnd() {
+    this.stopHold()
+    if (this.touch) {
+      const p = this.touch
+      this.touch = null
+      this.lastKb = Date.now()
+      this.overTouch(p, this.last)
+      this.wait.splice(0).forEach(m => this.onPhone(m))
+      return
+    }
+    if (this.drag) {
+      const d = this.drag
+      this.drag = null
+      this.lastKb = Date.now()
+      if (!d.moved) this.swap()
+      // Выход: строка уже стояла на начале или это быстрый взмах вправо, а не прокрутка.
+      else if (this.side(d, this.last) > 0 && (d.from >= 0 || Date.now() - d.at < 280)) this.exit()
+      return
+    }
+    if (this.path) { this.finishPath(); return }
+    if (!this.from) return
+    const dx = this.side(this.from, this.last)
+    const a = this.area
+    if (a === 'del' && this.steps) { this.area = null; return }
+    this.area = null
+    if (dx > 0) { this.exit(); return }
+    if (this.sending || (this.finished && this.to)) return
+    if (dx < 0) { this.press('word'); return }
+    if (!a || Math.abs(this.last.x - this.from.x) + Math.abs(this.last.y - this.from.y) > 40) return
+    this.press(a)
+  },
+
+  onCancel() {
+    this.stopHold()
+    this.touch = null
+    this.wait.splice(0).forEach(m => this.onPhone(m))
+    this.drag = null
+    if (this.path) this.finishPath()
+    this.area = null
+  },
+
+  // ---------------- Ввод ----------------
+  begin() {
+    if (this.finished) { this.words = []; this.alts = []; this.t0 = 0; this.finished = false; this.draw() }
+    if (!this.t0) this.t0 = Date.now()
+    this.erased = null
+    if (this.to) this.top = ''
+    if (this.to && this.name !== this.to.who) { this.name = this.to.who; this.sendText = 'Отправить' }
+  },
+
+  finishPath() {
+    const p = this.path
+    this.path = null
+    this.lastKb = Date.now()
+    this.top = ''
+    if (this.to) this.name = this.to.who
+    if (this.fromEdge(p)) { this.exit(); return }
+    let len = 0
+    for (let i = 1; i < p.length; i++) len += Math.abs(p[i].x - p[i - 1].x) + Math.abs(p[i].y - p[i - 1].y)
+    const n = this.words.length - 1
+    const c = this.near(p[p.length - 1])
+    if (this.num) {
+      if (n >= 0 && /^\d+$/.test(this.words[n])) this.words[n] += c
+      else this.words.push(c)
+      this.alts = []
+      this.tapping = false
+    } else if (len < 18) {
+      if (this.tapping && n >= 0) this.words[n] += c
+      else this.words.push(c === 'i' ? 'I' : c)
+      if (this.tapping && this.words[n].length === 2 && this.words[n][0] === 'I') this.words[n] = this.words[n].toLowerCase()
+      this.tapping = true
+      this.alts = []
+    } else {
+      this.tapping = false
+      this.alts = decode(this.lang, p).map(w => pretty(w, this.lang))
+      if (!this.alts.length) { this.name = ''; this.top = '?'; return }
+      this.words.push(this.alts[0])
+      try { vibrator.vibrate({ mode: 'short' }) } catch (e) {}
+    }
+    this.draw()
+  },
+
+  // Касание по тексту меняет последнее слово на следующий вариант.
+  swap() {
+    // Стёр зажатием лишнее: касание по тексту возвращает всё, пока не начал писать дальше.
+    if (this.erased) {
+      this.words = this.erased
+      this.erased = null
+      this.tapping = false
+      this.draw()
+      return
+    }
+    const n = this.words.length - 1
+    if (this.finished || n < 0 || this.alts.length < 2) return
+    const i = this.alts.indexOf(this.words[n])
+    if (i < 0) return
+    this.words[n] = this.alts[(i + 1) % this.alts.length]
+    this.draw()
+  },
+
+  // Порядок знаков: после вопросительного слова первым идёт «?».
+  marks() {
+    let i = this.words.length - 1
+    while (i > 0 && !/[.?!]$/.test(this.words[i - 1])) i--
+    const first = this.words[i] ? plain(this.words[i]) : ''
+    const second = this.words[i + 1] ? plain(this.words[i + 1]) : ''
+    const ask = first && (ASK.indexOf(' ' + first + ' ') >= 0 || (second && /^(а|и|привет|hi|hey|so|and)$/.test(first) && ASK.indexOf(' ' + second + ' ') >= 0))
+    return ask ? '?.,!' : '.,?!'
+  },
+
+  press(a) {
+    const n = this.words.length - 1
+    this.tapping = false
+    if (a === 'mode') { this.num = !this.num; this.showKeys(); return }
+    if (a === 'lang') {
+      this.num = false
+      this.lang = this.lang === 'ru' ? 'en' : 'ru'
+      this.showKeys()
+      this.save('lang', this.lang)
+      return
+    }
+    if (n < 0) return
+    if (a === 'send') {
+      if (this.finished) return
+      if (this.to) { this.send(); return }
+      this.finished = true
+      this.alts = []
+      this.remember()
+      this.saveDraft()
+      this.draw()
+      this.top = Math.round((Date.now() - this.t0) / 1000) + ' с'
+      return
+    }
+    if (a === 'word') {
+      this.begin()
+      this.words.pop()
+    } else if (a === 'del') {
+      this.begin()
+      if (this.words.length) {
+        const w = this.words[n].slice(0, -1)
+        if (w) this.words[n] = w
+        else this.words.pop()
+        // Стёр конец слова: следующие буквы касанием допишут его, а не начнут новое.
+        this.tapping = !!w && !/\d$/.test(w)
+      }
+    } else if (a === 'mark') {
+      if (this.finished) return
+      const set = this.marks()
+      const w = this.words[n]
+      const i = '.,?!'.indexOf(w.slice(-1)) >= 0 ? set.indexOf(w.slice(-1)) : -1
+      this.words[n] = (i < 0 ? w : w.slice(0, -1)) + (i + 1 < set.length ? set[i + 1] : '')
+    }
+    this.alts = []
+    this.draw()
+  },
+
+  // Отправленные слова запоминаем: новые начинают угадываться, частые поднимаются выше.
+  remember() {
+    const used = {}
+    this.words.forEach(x => {
+      const w = plain(x)
+      const lang = /^[а-я]{2,20}$/.test(w) ? 'ru' : /^[a-z]{2,20}$/.test(w) ? 'en' : ''
+      if (lang) { this.own[lang][w] = Math.min(9, (this.own[lang][w] || 0) + 1); used[lang] = 1 }
+    })
+    for (const lang in used) {
+      const o = this.own[lang]
+      const list = Object.keys(o)
+      for (let i = 0; i < list.length - OWN_MAX; i++) {
+        let low = null
+        for (const w in o) if (low === null || o[w] < o[low]) low = w
+        delete o[low]
+      }
+      learn(lang, o)
+    }
+    this.save('own', this.own)
+  },
+
+  // ---------------- Строка с текстом ----------------
+  text() { return this.words.join(' ').replace(/(^|[.?!] )([a-zа-я])/g, (m, a, b) => a + b.toUpperCase()) },
+  draw() {
+    let s = this.text()
+    s += this.finished ? '' : '|'
+    const w = widthOf(s, FONT)
+    this.lineW = w
+    // Короткий текст стоит по центру, длинный прижат к концу, чтобы видеть последнее слово.
+    this.runW = w + 24
+    this.shown = s
+    this.moveLine(-9999)
+    const m = this.marks()[0]
+    if (m !== this.markText) this.markText = m
+  },
+
+  // Прокрутка строки пальцем: влево до конца текста, вправо до начала.
+  moveLine(x) {
+    const w = this.lineW || 0
+    const left = w <= LINE ? Math.round((LINE - w) / 2) : Math.round(Math.max(LINE - w, Math.min(0, x)))
+    if (left !== this.runX) this.runX = left
+    const l = left < 0 ? '‹' : ''
+    const m = left + w > LINE + 2 ? '›' : ''
+    if (l !== this.moreL) this.moreL = l
+    if (m !== this.moreR) this.moreR = m
+  }
+}
+</script>
+<style>
+.root { width: 212px; height: 520px; background-color: #000000; }
+.abs { position: absolute; }
+.top { left: 66px; top: 2px; width: 80px; height: 36px; font-size: 27px; color: #6fe3d4; text-align: center; }
+.name { left: 36px; top: 6px; width: 140px; height: 30px; font-size: 20px; color: #6fe3d4; text-align: center; lines: 1; text-overflow: ellipsis; }
+.over { left: 0px; top: 0px; width: 212px; height: 520px; background-color: #000000; }
+.head { left: 36px; top: 26px; width: 140px; height: 34px; font-size: 23px; color: #6fe3d4; text-align: center; lines: 1; text-overflow: ellipsis; }
+.card { left: 6px; width: 200px; height: 114px; border-radius: 22px; background-color: #1f2625; }
+.cwho { left: 14px; top: 8px; width: 172px; height: 32px; font-size: 22px; color: #ffc94d; lines: 1; text-overflow: ellipsis; }
+.ctext { left: 14px; top: 42px; width: 172px; height: 64px; font-size: 23px; line-height: 31px; color: #ffffff; lines: 2; text-overflow: ellipsis; }
+.hint { left: 20px; top: 200px; width: 172px; height: 140px; font-size: 23px; line-height: 32px; color: #c8d6d3; text-align: center; }
+.body { left: 12px; top: 74px; width: 188px; height: 366px; }
+.full { left: 0px; width: 188px; font-size: 25px; line-height: 34px; color: #ffffff; }
+.line { left: 27px; top: 38px; width: 158px; height: 42px; }
+.run { top: 0px; height: 42px; font-size: 28px; color: #ffffff; lines: 1; }
+.more { top: 37px; width: 13px; height: 42px; font-size: 28px; color: #6fe3d4; text-align: center; }
+.m1 { left: 14px; }
+.m2 { left: 185px; }
+.key { text-align: center; }
+.b { top: 405px; width: 45px; height: 46px; border-radius: 14px; background-color: #2a2a2a; align-items: center; justify-content: center; }
+.b1 { left: 10px; }
+.b2 { left: 59px; }
+.b3 { left: 108px; }
+.b4 { left: 157px; }
+.btxt { width: 45px; height: 30px; font-size: 20px; color: #ffffff; text-align: center; }
+.send { left: 44px; top: 457px; width: 124px; height: 42px; border-radius: 21px; background-color: #ff7a59; align-items: center; justify-content: center; }
+.sendtxt { width: 124px; height: 28px; font-size: 19px; color: #000000; text-align: center; }
+</style>

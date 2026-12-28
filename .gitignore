@@ -1,0 +1,10 @@
+node_modules
+sign
+dist
+build
+.gradle
+*.p12
+*.pem
+*.jks
+*.apk
+*.rpk

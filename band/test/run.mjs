@@ -1,0 +1,86 @@
+import fs from 'fs';import os from 'os';import path from 'path';import{pathToFileURL}from'url'
+const t=fs.mkdtempSync(path.join(os.tmpdir(),'kb-')),r=f=>fs.readFileSync('src/'+f,'utf8'),I=f=>import(pathToFileURL(t+'/'+f))
+for(const f of['dict','decoder','width'])fs.writeFileSync(`${t}/${f}.mjs`,r(`common/${f}.js`).replace('./dict.js','./dict.mjs'))
+const src=r('pages/kb/kb.ux')
+fs.writeFileSync(t+'/kb.mjs',src.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/import app.*/,'const app={terminate(){globalThis.back=(globalThis.back||0)+1}}').replace(/import vibrator.*/,'const vibrator={vibrate(){}}').replace(/import storage.*/,'const storage={set(o){(globalThis.S=globalThis.S||{})[o.key]=o.value;if(o.complete)o.complete()},get(o){o.success((globalThis.S||{})[o.key]||"")}}').replace('../../common/decoder.js','./decoder.mjs').replace('../../common/width.js','./width.mjs').replace(/import \* as link.*/,'const link=globalThis.L'))
+const L=globalThis.L={out:[],open(f){L.on=f},hello(){L.out.push('hi')},heard(){},reply(id,n,text){L.out.push({id,n,text})},answered(){L.done=(L.done||0)+1},close(){}}
+const D=await I('decoder.mjs'),P=(await I('kb.mjs')).default
+const list=()=>{const p=Object.assign({},JSON.parse(JSON.stringify(P.private)),P);p.onInit();return p},open=()=>{const p=list();p.onStart(ev(106,478));p.onEnd({});ok(p.view,'kb');p.lastKb=0;return p}
+const ev=(x,y)=>({touches:[{clientX:x,clientY:y}]}),ok=(a,b)=>{if(a!==b)throw Error(`ждали ${b}, вышло ${a}`)}
+let pg=open();const TOP=84,K={ru:{},en:{}};for(const l in K)D.layout(l).keys.forEach(k=>K[l][k.c]=k)
+const sw=w=>{const q=[...w].map(c=>K[pg.lang][c]);pg.onStart(ev(q[0].x,TOP+q[0].y));for(let i=1;i<q.length;i++)for(let j=1;j<=6;j++)pg.onMove(ev(q[i-1].x+(q[i].x-q[i-1].x)*j/6,TOP+q[i-1].y+(q[i].y-q[i-1].y)*j/6));pg.onEnd({})}
+const tap=(x,y)=>{pg.onStart(ev(x,y));pg.onEnd({})},mv=(x,y,X,Y)=>{pg.onStart(ev(x,y));pg.onMove(ev((x+X)/2,(y+Y)/2));pg.onMove(ev(X,Y));pg.onEnd({})},key=c=>tap(K[pg.lang][c].x,TOP+K[pg.lang][c].y)
+const B={lang:[32,428],mode:[81,428],mark:[130,428],del:[180,428],send:[106,478]},b=n=>n==='word'?mv(170,430,70,430):tap(...B[n])
+// ввод, цифры, знаки
+sw('буду');sw('через');b('mode');tap(35,TOP+40);tap(106,TOP+276);b('mode');sw('минут');ok(pg.shown,'Буду через 10 минут|')
+ok(pg.markText,'.');b('mark');ok(pg.shown,'Буду через 10 минут.|');b('mark');ok(pg.shown,'Буду через 10 минут,|');b('mark');b('mark');b('mark');ok(pg.shown,'Буду через 10 минут|')
+b('mark');sw('как');ok(pg.markText,'?');sw('дела');b('mark');ok(pg.shown,'Буду через 10 минут. Как дела?|')
+// свайп влево стирает, вправо закрывает, на буквах ни то ни другое
+mv(170,430,70,430);ok(pg.shown,'Буду через 10 минут. Как|');mv(30,250,190,250);ok(globalThis.back,undefined);b('word');ok(pg.onBackPress(),true)
+// касание по тексту перебирает варианты и возвращается к первому
+const w0=(sw('дела'),pg.words.at(-1)),n=pg.alts.length;tap(100,60);if(n>1&&pg.words.at(-1)===w0)throw Error('вариант не сменился');for(let i=1;i<n;i++)tap(100,60);ok(pg.words.at(-1),w0)
+// прокрутка строки
+const end=pg.runX;ok(pg.moreL,'‹');pg.onStart(ev(60,60));pg.drag.at-=400;pg.onMove(ev(120,60));ok(pg.runX,end+60);pg.onMove(ev(2000,60));ok(pg.runX,0);ok(pg.moreL,'');ok(pg.moreR,'›');pg.onEnd({});ok(globalThis.back,undefined)
+// черновик и выход
+const full=pg.words.join(' ');mv(40,60,130,62);ok(globalThis.back,1);pg.lastKb=0;pg.onSwipe({direction:'right'});pg.onBackPress();ok(globalThis.back,1)
+pg=open();ok(pg.words.join(' '),full);b('send');pg=open();ok(pg.words.length,0)
+for(const [x,y,X,Y] of [[40,430,120,435],[50,478,140,470],[60,14,150,16]]){globalThis.back=0;mv(x,y,X,Y);ok(globalThis.back,1);pg=open()}
+// от левого края по буквам, быстрый взмах по длинной строке; обычные слова не закрывают
+for(const l of['ru','en'])for(const y of[110,200,300,380]){pg=open();if(pg.lang!==l)pg.press('lang');globalThis.back=0;mv(6,y,170,y+12);ok(globalThis.back,l==='en'&&y===200?0:1)}
+pg=open();if(pg.lang!=='ru')pg.press('lang');for(const w of['почему','смогу','писать','точно'])sw(w);globalThis.back=0;mv(50,60,150,64);ok(globalThis.back,1);const keep=JSON.parse(S.draft);ok(keep.words.length,4);globalThis.back=0;pg.quit();ok(globalThis.back,0)
+const V0=JSON.parse(fs.readFileSync('/tmp/vocab.json','utf8'));for(const l of['ru','en']){pg=open();if(pg.lang!==l)pg.press('lang');globalThis.back=0;for(const w of V0[l])if(!/ъ/.test(w)&&new Set(w).size>1){pg.words=[];sw(w);if(globalThis.back)throw Error('закрылось на слове '+w)}}
+S.draft='';pg=open();if(pg.lang!=='ru')pg.press('lang')
+// новое слово: один раз по буквам, дальше свайпом, в том числе после перезапуска
+sw('бакстер');if(pg.words[0]==='бакстер')throw Error('слово уже было');b('word');for(const c of'бакстер')key(c);ok(pg.words[0],'бакстер');b('send');sw('бакстер');ok(pg.words[0],'бакстер');b('word');pg=open();sw('бакстер');ok(pg.shown,'Бакстер|');b('word')
+// зажатие: сначала буквы, потом слова, отпустил и остановилось, касание по тексту возвращает
+const wait=ms=>new Promise(f=>setTimeout(f,ms));for(const w of['привет','как','дела'])sw(w)
+// одно касание: одна буква, потом слово можно дописать касаниями
+b('del');ok(pg.shown,'Привет как дел|');b('del');key('н');key('ь');ok(pg.shown,'Привет как день|');for(let i=0;i<4;i++)b('del');ok(pg.shown,'Привет как|');sw('дела');b('mark');b('del');ok(pg.shown,'Привет как дела|')
+b('word');for(const w of['сегодня','вечером','дома'])sw(w);const was=pg.words.join(' ');
+pg.onStart(ev(...B.del));await wait(300);ok(pg.words.join(' '),was);await wait(330);const mid=pg.words.join(' ');if(!(was.startsWith(mid)&&was.length-mid.length>=2&&was.length-mid.length<=4))throw Error('темп букв: '+mid);pg.onMove(ev(150,440));pg.onEnd({});await wait(400);ok(pg.words.join(' '),mid)
+tap(100,60);ok(pg.words.join(' '),was)
+pg.onStart(ev(...B.del));await wait(400+90*12+100);const n1=pg.words.length;await wait(300);ok(pg.words.length,n1-1);await wait(900);ok(pg.words.length,0);pg.onEnd({});tap(100,60);ok(pg.words.join(' '),was)
+pg.onStart(ev(...B.del));pg.onLong();ok(pg.steps,1);await wait(100);pg.onCancel();const st=pg.words.join(' ');await wait(300);ok(pg.words.join(' '),st);sw('да');const af=pg.words.join(' ');tap(100,60);if(pg.words.length!==af.split(' ').length)throw Error('вернул после ввода')
+pg.onStart(ev(...B.del));pg.onMove(ev(100,428));await wait(600);ok(pg.steps,0);pg.onEnd({});pg.words=[];pg.alts=[];pg.draw()
+// английский
+b('lang');ok(pg.langText,'ру');for(const w of['im','on','my','way'])sw(w);ok(pg.shown,"I'm on my way|");b('mark');key('i');sw('will');sw('call');sw('you');ok(pg.shown,"I'm on my way. I will call you|");b('send');pg=open();ok(pg.lang,'en');b('lang')
+if(Object.keys(pg.own.ru).length>80)throw Error('много слов')
+// ---- ответ на сообщение ----
+{
+const it=(id,who,text)=>({id,who,text,at:1}),long='Привет! '.repeat(30).trim(),six=[it('a','Мама','Ты где?'),it('b','Иван Петров',long),it('c','C','3'),it('d','D','4'),it('e','E','5')]
+S.draft='';S.lang='"ru"';globalThis.back=0;pg=list();ok(pg.view,'list');L.on({t:'list',on:true,items:six});ok(pg.cards.length,3);ok(pg.pill,'Ещё 2')
+tap(106,478);ok(pg.cards[0].who,'D');mv(100,200,100,350);ok(pg.cards[0].who,'Мама')
+// длинный текст листается и не уходит за края; касание открывает ответ, назад к списку, потом наружу
+tap(100,250);ok(pg.view,'read');ok(pg.head,'Иван Петров');mv(100,400,100,150);if(pg.fullY>=0||pg.fullY<366-pg.fullH)throw Error('прокрутка '+pg.fullY);ok(pg.view,'read')
+mv(20,200,150,205);ok(pg.view,'list');ok(back,0);tap(100,100);ok(pg.head,'Мама');tap(100,200);ok(pg.view,'kb');ok(pg.name,'Мама');ok(pg.sendText,'Отправить')
+b('send');ok(L.out.length,0) // пустое не отправляется
+sw('буду');sw('дома');const mum=pg.text();b('send');let o=L.out.at(-1);ok(o.id,'a');ok(o.text,'Буду дома');ok(pg.name,'Отправляю…')
+// пока ответ в пути, ничего не меняется и второй раз не уходит
+sw('да');b('del');b('send');ok(L.out.length,1);ok(pg.text(),mum)
+L.on({t:'late',n:o.n});ok(pg.name,'Нет ответа');b('send');ok(L.out.length,2);ok(L.out[1].n,o.n) // повтор под тем же номером
+L.on({t:'ok',n:'чужой'});ok(pg.finished,false)
+L.on({t:'no',n:o.n,why:'old'});ok(pg.name,'Уже закрыто');sw('да');ok(pg.name,'Мама');b('send');if(L.out[2].n===o.n)throw Error('номер тот же')
+L.on({t:'ok',n:L.out[2].n});ok(pg.name,'Отправлено');b('send');ok(L.out.length,3);await wait(1400);ok(pg.view,'list');ok(JSON.parse(S.draft),'')
+// черновик виден только своему собеседнику, в том числе после перезапуска
+tap(100,100);tap(100,200);ok(pg.words.length,0);sw('привет');mv(170,478,40,478);ok(pg.words.length,0);sw('привет');mv(40,430,150,435);ok(pg.view,'list');ok(back,0)
+tap(100,250);tap(100,200);ok(pg.name,'Иван Петров');ok(pg.words.length,0);mv(40,430,150,435)
+pg=list();L.on({t:'list',on:true,items:six});tap(100,100);tap(100,200);const kept=pg.words.length;mv(40,430,150,435)
+// ушёл к списку, пока ответ в пути: подтверждение стирает черновик
+tap(100,100);tap(100,200);pg.words=[];sw('дома');b('send');o=L.out.at(-1);mv(40,430,150,435);ok(pg.head,'Отправляю…');tap(100,250);tap(100,200);ok(pg.view,'read');mv(20,200,150,205);L.on({t:'ok',n:o.n});ok(pg.head,'Отправлено');ok(JSON.parse(S.draft),'')
+// вышел совсем, не дождавшись: номер ответа сохраняется
+tap(100,100);tap(100,200);sw('дома');b('send');o=L.out.at(-1);pg.keep();pg.saveDraft();pg=list();L.on({t:'list',on:true,items:six});tap(100,100);tap(100,200);ok(pg.text(),'Дома');b('send');ok(L.out.at(-1).n,o.n);L.on({t:'ok',n:o.n});await wait(1400)
+// новое сообщение под пальцем не подменяет выбранное; при ответе экран не прыгает
+pg.onStart(ev(100,100));L.on({t:'new',item:it('z','Новый','!')});pg.onEnd({});ok(pg.head,'Мама');ok(pg.items[0].id,'z');tap(100,200);L.on({t:'list',on:true,items:six});ok(pg.view,'kb');mv(40,430,150,435);ok(pg.cards[0].who,'Мама')
+pg.lastKb=0;mv(20,200,150,205);ok(back,1)
+// нет связи, пустой список, нет доступа
+pg=list();L.on({t:'none'});ok(pg.head,'Нет связи');L.out.length=0;tap(100,250);ok(L.out[0],'hi');L.on({t:'list',on:false,items:[]});if(!/доступ/.test(pg.hint))throw Error(pg.hint);L.on({t:'list',on:true,items:[]});ok(pg.hint,'Новых сообщений нет');L.on({t:'list',items:[{},null,{id:'q'}]});ok(pg.cards.length,0)
+S.draft=''
+}
+pg=open()
+// границы экрана
+for(const l of['ru','en','num']){pg.num=l==='num';if(l!=='num')pg.lang=l;pg.showKeys();for(const k of pg.keys)if(k.l<0||k.l+k.w>212||k.t+k.h>406)throw Error('за краем '+k.c)}pg.num=false
+const css=src.match(/<style>([\s\S]*)<\/style>/)[1];for(const m of css.matchAll(/\{[^}]*\}/g)){const v=n=>+(m[0].match(new RegExp('[ {]'+n+': (\\d+)px'))||[0,0])[1];if(v('left')+v('width')>212||v('top')+v('height')>520)throw Error('за краем '+m[0])}
+// точность с неточным пальцем
+D.learn('ru',{});D.learn('en',{});let sd=5;const u=()=>(sd=sd*16807%2147483647)/2147483647,g=()=>Math.sqrt(-2*Math.log(u()))*Math.cos(6.2831853*u())
+const V=JSON.parse(fs.readFileSync('/tmp/vocab.json','utf8'));for(const l of['ru','en']){const W=V[l].slice(0,2500).filter(w=>new Set(w).size>1);for(const mm of[.5,1]){let a=0,c=0,n=0,ms=Date.now();for(let i=0;i<W.length;i+=2){const q=[...W[i].replace(/ъ/g,'ь')].map(x=>({x:K[l][x].x+g()*mm*12.85,y:K[l][x].y+g()*mm*12.85})),z=D.decode(l,q);n++;if(z[0]===W[i])a++;if(z.includes(W[i]))c++}console.log(l,mm+' мм: сразу',Math.round(a/n*100)+'%','в тройке',Math.round(c/n*100)+'%',((Date.now()-ms)/n).toFixed(2)+' мс')}}
+console.log('OK')

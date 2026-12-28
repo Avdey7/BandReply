@@ -1,0 +1,40 @@
+name: BandReply phone app
+on:
+  push:
+    branches: [main]
+    paths: ['phone/**', .github/workflows/phone.yml]
+  workflow_dispatch:
+permissions:
+  contents: write   # only to attach the APK to a release
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      KEYSTORE_B64: ${{ secrets.BANDREPLY_KEYSTORE_B64 }}
+      STORE_PASSWORD: ${{ secrets.BANDREPLY_STORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.10.2' }
+      - name: Test and build
+        working-directory: phone
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/key.p12"
+            export BANDREPLY_KEYSTORE="$RUNNER_TEMP/key.p12"
+            BANDREPLY_STORE_PASSWORD=$(printf '%s' "$STORE_PASSWORD" | tr -d '[:space:]'); export BANDREPLY_STORE_PASSWORD
+            echo "::add-mask::$BANDREPLY_STORE_PASSWORD"
+          fi
+          gradle --no-daemon :app:testReleaseUnitTest :app:assembleRelease
+          rm -f "$RUNNER_TEMP/key.p12"
+          cp app/build/outputs/apk/release/app-release.apk ../bandreply.apk
+          T=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$T/aapt2" dump permissions ../bandreply.apk
+          "$T/apksigner" verify --print-certs ../bandreply.apk | grep 'SHA-256 digest'
+      - name: Release
+        if: env.KEYSTORE_B64 != ''
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "phone-1.0.${GITHUB_RUN_NUMBER}" bandreply.apk --target "$GITHUB_SHA" --title "BandReply for the phone 1.0.${GITHUB_RUN_NUMBER}" --notes "Android 12 and later. Needs the Gadgetbridge build from this repository."

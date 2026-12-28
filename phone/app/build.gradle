@@ -1,0 +1,32 @@
+plugins { id 'com.android.application' }
+
+def keystore = System.getenv('BANDREPLY_KEYSTORE')   // path, set by CI only when the signing secrets exist
+
+android {
+    namespace 'com.avdey.bandreply'
+    compileSdk 35
+    defaultConfig {
+        // Must equal the band app's package: Gadgetbridge delivers messages by that name.
+        applicationId 'com.avdey.bandreply'
+        minSdk 31
+        targetSdk 35
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
+        versionName '1.0'
+    }
+    signingConfigs {
+        if (keystore) {
+            own {
+                storeFile file(keystore)
+                storeType 'PKCS12'
+                storePassword System.getenv('BANDREPLY_STORE_PASSWORD')
+                keyAlias 'bandreply'
+                keyPassword System.getenv('BANDREPLY_STORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig keystore ? signingConfigs.own : signingConfigs.debug } }
+    lint { checkReleaseBuilds false }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies { testImplementation 'junit:junit:4.13.2' }

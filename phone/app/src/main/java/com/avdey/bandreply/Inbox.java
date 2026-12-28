@@ -1,0 +1,145 @@
+package com.avdey.bandreply;
+
+import android.app.Notification;
+import android.app.PendingIntent;
+import android.app.RemoteInput;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.Parcelable;
+import android.provider.Telephony;
+import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Keeps the latest messages that can be answered, in memory only. */
+public final class Inbox extends NotificationListenerService {
+    static final int MAX = 6, TEXT = 240, NAME = 30;
+    private static final long DAY = 24 * 60 * 60 * 1000L, OPEN = 5 * 60 * 1000L;
+
+    /** [id] is random and only ever sent to the band, so knowing it proves that a reply comes from there. */
+    private static final class Item { String id, key, who, text; long at; Notification.Action reply; }
+
+    private static volatile Inbox live;
+    private static final List<Item> ITEMS = new ArrayList<>();
+    private static final List<String> DONE = new ArrayList<>();
+    private static final SecureRandom RANDOM = new SecureRandom();
+    /** When the band app last spoke: new messages are pushed only while it is likely open. */
+    static volatile long bandAt;
+
+    static boolean running() { return live != null; }
+    static void wake(Context c) { requestRebind(new ComponentName(c, Inbox.class)); }
+
+    @Override public void onListenerConnected() {
+        live = this;
+        StatusBarNotification[] now = getActiveNotifications();
+        if (now != null) for (StatusBarNotification s : now) take(s);
+    }
+    @Override public void onListenerDisconnected() { live = null; }
+    @Override public void onDestroy() { live = null; super.onDestroy(); }
+
+    @Override public void onNotificationPosted(StatusBarNotification s) {
+        Item i = take(s);
+        if (i == null || System.currentTimeMillis() - bandAt > OPEN) return;
+        try { Bridge.send(this, new JSONObject().put("t", "new").put("item", json(i))); } catch (JSONException e) { /* cannot happen with these types */ }
+    }
+
+    private Item take(StatusBarNotification s) {
+        Notification n = s.getNotification();
+        if (n == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0 || s.getPackageName().equals(getPackageName())) return null;
+        if (!s.getPackageName().equals(Telephony.Sms.getDefaultSmsPackage(this)) && !Bridge.prefs(this).getBoolean("all", false)) return null;
+        Notification.Action reply = replyOf(n);
+        if (reply == null) return null;
+
+        CharSequence who = n.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE), text = n.extras.getCharSequence(Notification.EXTRA_TEXT);
+        if (who == null || who.length() == 0) who = n.extras.getCharSequence(Notification.EXTRA_TITLE);
+        Parcelable[] past = n.extras.getParcelableArray(Notification.EXTRA_MESSAGES);
+        long at = s.getPostTime();
+        if (past != null && past.length > 0) {
+            List<Notification.MessagingStyle.Message> all = Notification.MessagingStyle.Message.getMessagesFromBundleArray(past);
+            if (!all.isEmpty()) {
+                Notification.MessagingStyle.Message last = all.get(all.size() - 1);
+                if (last.getSenderPerson() == null) return null;   // our own reply, shown back by the messaging app
+                if (last.getText() != null) text = last.getText();
+                at = last.getTimestamp();
+            }
+        }
+        if (who == null || text == null || Codes.secret(text.toString())) return null;
+
+        Item i = new Item();
+        byte[] b = new byte[12];
+        RANDOM.nextBytes(b);
+        StringBuilder id = new StringBuilder();
+        for (byte x : b) id.append(String.format("%02x", x));
+        i.id = id.toString(); i.key = s.getKey(); i.who = cut(who.toString(), NAME); i.text = cut(text.toString(), TEXT); i.at = at; i.reply = reply;
+        synchronized (ITEMS) {
+            for (Item o : ITEMS) if (o.key.equals(i.key) && o.text.equals(i.text) && o.at == i.at) { o.reply = reply; return null; }   // same message, notification redrawn
+            // One line per conversation. The id stays while the sender is the same: a second message may arrive during typing.
+            for (Item o : ITEMS) if (o.key.equals(i.key) && o.who.equals(i.who)) i.id = o.id;
+            ITEMS.removeIf(o -> o.key.equals(i.key));
+            ITEMS.add(0, i);
+            while (ITEMS.size() > MAX) ITEMS.remove(ITEMS.size() - 1);
+        }
+        return i;
+    }
+
+    private static Notification.Action replyOf(Notification n) {
+        if (n.actions == null) return null;
+        for (Notification.Action a : n.actions) {
+            if (a.getRemoteInputs() == null || a.actionIntent == null) continue;
+            for (RemoteInput r : a.getRemoteInputs()) if (r.getAllowFreeFormInput()) return a;
+        }
+        return null;
+    }
+
+    private static String cut(String s, int max) {
+        s = s.replaceAll("\\s+", " ").trim();
+        return s.codePointCount(0, s.length()) <= max ? s : s.substring(0, s.offsetByCodePoints(0, max - 1)) + "…";
+    }
+
+    private static JSONObject json(Item i) throws JSONException {
+        return new JSONObject().put("id", i.id).put("who", i.who).put("text", i.text).put("at", i.at);
+    }
+
+    static JSONObject list() throws JSONException {
+        JSONArray a = new JSONArray();
+        synchronized (ITEMS) {
+            ITEMS.removeIf(i -> System.currentTimeMillis() - i.at > DAY);
+            ITEMS.sort((x, y) -> Long.compare(y.at, x.at));
+            for (Item i : ITEMS) a.put(json(i));
+        }
+        return new JSONObject().put("t", "list").put("on", running()).put("items", a);
+    }
+
+    /** Types the text into the message's own Reply button. Returns null, or the reason it did not work. */
+    static String reply(Context c, String id, String nonce, String text) {
+        Item item = null;
+        synchronized (ITEMS) {
+            if (DONE.contains(nonce)) return null;   // the band repeated a request that already went through
+            for (Item i : ITEMS) if (i.id.equals(id)) item = i;
+            if (item == null) return "old";
+            DONE.add(nonce);
+            if (DONE.size() > 20) DONE.remove(0);
+        }
+        Bundle answer = new Bundle();
+        for (RemoteInput r : item.reply.getRemoteInputs()) if (r.getAllowFreeFormInput()) answer.putCharSequence(r.getResultKey(), text);
+        Intent fill = new Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+        RemoteInput.addResultsToIntent(item.reply.getRemoteInputs(), fill, answer);
+        RemoteInput.setResultsSource(fill, RemoteInput.SOURCE_FREE_FORM_INPUT);
+        try {
+            item.reply.actionIntent.send(c, 0, fill);
+            return null;
+        } catch (PendingIntent.CanceledException e) {
+            synchronized (ITEMS) { DONE.remove(nonce); }
+            return "closed";
+        }
+    }
+}

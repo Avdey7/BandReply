@@ -1,0 +1,10 @@
+<resources>
+    <color name="ink">#10201E</color><color name="paper">#F4FBFA</color><color name="done">#0B6E63</color><color name="todo">#B4461F</color>
+    <style name="App" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:colorAccent">@color/done</item>
+    </style>
+    <color name="ic_back">#0B5E57</color>
+</resources>

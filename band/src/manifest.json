@@ -1,0 +1,42 @@
+{
+  "package": "com.avdey.bandreply",
+  "name": "Ответ",
+  "versionName": "0.9.0",
+  "versionCode": 11,
+  "minPlatformVersion": 1200,
+  "minAPILevel": 1,
+  "icon": "/common/logo.png",
+  "deviceTypeList": [
+    "watch"
+  ],
+  "features": [
+    {
+      "name": "system.app"
+    },
+    {
+      "name": "system.vibrator"
+    },
+    {
+      "name": "system.storage"
+    },
+    {
+      "name": "system.interconnect"
+    }
+  ],
+  "config": {
+    "logLevel": "log",
+    "designWidth": 212
+  },
+  "router": {
+    "entry": "pages/kb",
+    "pages": {
+      "pages/kb": {
+        "component": "kb",
+        "path": "/"
+      }
+    }
+  },
+  "display": {
+    "backgroundColor": "#000000"
+  }
+}

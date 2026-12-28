@@ -1,0 +1,30 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- No internet, SMS or contacts permission: replies go through the notification's own Reply button. -->
+    <queries>
+        <package android:name="nodomain.freeyourgadget.gadgetbridge.nightly" />
+        <package android:name="nodomain.freeyourgadget.gadgetbridge" />
+    </queries>
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="BandReply"
+        android:theme="@style/App">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".Inbox"
+            android:exported="true"
+            android:label="BandReply"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
+        <!-- Any app could send this broadcast, so nothing in it is trusted: see FromBand. -->
+        <receiver android:name=".FromBand" android:exported="true">
+            <intent-filter><action android:name="nodomain.freeyourgadget.gadgetbridge.action.WATCH_APP_MESSAGE" /></intent-filter>
+        </receiver>
+    </application>
+</manifest>
