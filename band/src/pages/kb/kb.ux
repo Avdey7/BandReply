@@ -642,7 +642,7 @@ export default {
 .root { width: 212px; height: 520px; background-color: #000000; }
 .abs { position: absolute; }
 .top { left: 66px; top: 2px; width: 80px; height: 36px; font-size: 27px; color: #6fe3d4; text-align: center; }
-.name { left: 36px; top: 6px; width: 140px; height: 30px; font-size: 20px; color: #6fe3d4; text-align: center; lines: 1; text-overflow: ellipsis; }
+.name { left: 53px; top: 9px; width: 106px; height: 28px; font-size: 19px; color: #6fe3d4; text-align: center; lines: 1; text-overflow: ellipsis; }
 .over { left: 0px; top: 0px; width: 212px; height: 520px; background-color: #000000; }
 .head { left: 36px; top: 26px; width: 140px; height: 34px; font-size: 23px; color: #6fe3d4; text-align: center; lines: 1; text-overflow: ellipsis; }
 .card { left: 6px; width: 200px; height: 114px; border-radius: 22px; background-color: #1f2625; }
