@@ -1,0 +1,44 @@
+name: Gadgetbridge source check
+# Reads the two-way messaging change (Gadgetbridge pull request 7250) and keeps the parts this project needs to study.
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/recon.yml]
+permissions:
+  contents: write
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Fetch
+        run: |
+          git clone -q --filter=blob:none https://codeberg.org/Freeyourgadget/Gadgetbridge.git gb
+          cd gb
+          git fetch -q origin pull/7250/head:pr
+          BASE=$(git merge-base origin/master pr)
+          mkdir ../out
+          {
+            echo "master $(git log -1 --format='%H %cI %s' origin/master)"
+            echo "pr     $(git log -1 --format='%H %cI %s' pr)"
+            echo "base   $(git log -1 --format='%H %cI %s' $BASE)"
+            echo "--- commits"; git log --format='%h %an %s' $BASE..pr
+            echo "--- files"; git diff --stat $BASE pr
+            echo "--- merges cleanly into master?"
+            git merge-tree --write-tree origin/master pr | tail -n +2 | head -40; echo "exit ${PIPESTATUS[0]}"
+          } > ../out/summary.txt
+          git diff $BASE pr > ../out/pr.diff
+          git checkout -q pr
+          cp app/build.gradle ../out/ ; cp build.gradle settings.gradle gradle.properties gradle/wrapper/gradle-wrapper.properties ../out/ 2>/dev/null || true
+          ls -a > ../out/root.txt; cp -r .woodpecker* .build* ../out/ 2>/dev/null || true
+          mkdir -p ../out/src
+          cp -r app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi ../out/src/service-xiaomi
+          cp -r app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi ../out/src/devices-xiaomi
+          cp app/src/main/AndroidManifest.xml ../out/src/
+          grep -rln 'WATCH_APP_MESSAGE\|LAUNCH_WATCH_APP\|IntentApiReceiver' app/src | tee ../out/mentions.txt | while read f; do cp "$f" ../out/src/ 2>/dev/null || true; done
+          grep -rln 'healthconnect\|health.connect' app/src/main/java | head -40 > ../out/healthconnect.txt
+      - name: Keep on a side branch
+        run: |
+          cd out && git init -q -b recon && git add -A
+          git -c user.name=BandReply -c user.email=actions@users.noreply.github.com commit -qm "Gadgetbridge parts under study (AGPL-3.0, codeberg.org/Freeyourgadget/Gadgetbridge)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" recon
