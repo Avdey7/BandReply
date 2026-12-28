@@ -17,7 +17,6 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
-import android.text.format.DateUtils;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
@@ -123,7 +122,7 @@ public final class MainActivity extends Activity {
         LinearLayout card = card(0);
         if (next == null) {
             text(card, "Всё готово", 24, true, R.color.ink, 0);
-            text(card, "Браслет был на связи " + DateUtils.getRelativeTimeSpanString(seen, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS) + ".", 16, false, R.color.soft, 4);
+            text(card, "Браслет был на связи " + ago(seen) + ".", 16, false, R.color.soft, 4);
             button(card, "Открыть «Ответ» на браслете", true, () -> {
                 Bridge.launch(this);
                 Bridge.note(this, "Проверка: прошу браслет открыть «Ответ»");
@@ -156,6 +155,11 @@ public final class MainActivity extends Activity {
         LinearLayout phone = group("Телефон");
         button(phone, "Доступ к уведомлениям", false, () -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         button(phone, "Батарея и разрешения", false, this::details);
+    }
+
+    private static String ago(long at) {
+        long m = (System.currentTimeMillis() - at) / 60000;
+        return m < 1 ? "только что" : m < 60 ? m + " мин назад" : m < 1440 ? m / 60 + " ч назад" : m / 1440 + " дн назад";
     }
 
     // ---- pieces ----

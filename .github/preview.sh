@@ -11,7 +11,9 @@ adb install -r phone/fakebridge/build/outputs/apk/debug/fakebridge-debug.apk
 # A fresh install stays "stopped" and gets no broadcasts until something addresses it directly.
 adb shell am broadcast --include-stopped-packages -a nodomain.freeyourgadget.gadgetbridge.command.LAUNCH_WATCH_APP -n nodomain.freeyourgadget.gadgetbridge/fake.Log
 adb emu sms send 7045550123 "See you at seven?"; sleep 6
-adb emu sms send 7045550199 "Your verification code is 482913"; sleep 6
+adb emu sms send 7045550199 "Your verification code is 482913"
+# The first notification of a fresh emulator can take half a minute.
+for i in $(seq 30); do adb shell dumpsys notification --noredact | grep -q 'text=See you at seven' && break; sleep 3; done; sleep 5
 band '{"t":"hi"}'
 echo "== list for the band (must hold one message, no code)" >> $R; said >> $R
 ID=$(said | grep -o '"id":"[0-9a-f]*"' | head -1 | cut -d'"' -f4)
