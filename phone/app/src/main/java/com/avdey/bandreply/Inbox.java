@@ -47,6 +47,13 @@ public final class Inbox extends NotificationListenerService {
         StatusBarNotification[] now = getActiveNotifications();
         if (now != null) for (StatusBarNotification s : now) take(s, false);
     }
+    /** A switch was changed: apply it to what is on the phone now, not only to the next message. */
+    static void reload() {
+        Inbox me = live;
+        if (me == null) return;
+        synchronized (ITEMS) { ITEMS.clear(); }
+        me.onListenerConnected();
+    }
     @Override public void onListenerDisconnected() { live = null; }
     @Override public void onDestroy() { live = null; super.onDestroy(); }
 
