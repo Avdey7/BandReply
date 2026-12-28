@@ -8,6 +8,8 @@ adb shell am start -W -n $P/.MainActivity; shot 1-start
 adb shell cmd notification allow_listener $P/$P.Inbox
 adb shell dumpsys deviceidle whitelist +$P
 adb install -r phone/fakebridge/build/outputs/apk/debug/fakebridge-debug.apk
+# A fresh install stays "stopped" and gets no broadcasts until something addresses it directly.
+adb shell am broadcast --include-stopped-packages -a nodomain.freeyourgadget.gadgetbridge.command.LAUNCH_WATCH_APP -n nodomain.freeyourgadget.gadgetbridge/fake.Log
 adb emu sms send 7045550123 "See you at seven?"; sleep 6
 adb emu sms send 7045550199 "Your verification code is 482913"; sleep 6
 band '{"t":"hi"}'
