@@ -1,0 +1,9 @@
+app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiver.java
+app/src/main/java/nodomain/freeyourgadget/gadgetbridge/model/DeviceService.java
+app/src/main/java/nodomain/freeyourgadget/gadgetbridge/impl/GBDeviceService.java
+app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/DeviceActionHandler.java
+app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
+app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/banglejs/BangleJSDeviceSupport.java
+app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/DeviceReceiversManager.java
+app/src/test/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiverTest.java
+app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java

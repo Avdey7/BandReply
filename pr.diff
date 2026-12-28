@@ -1,0 +1,1223 @@
+diff --git a/GBProtobufGenerator/src/main/proto/xiaomi/wear_thirdparty_app.proto b/GBProtobufGenerator/src/main/proto/xiaomi/wear_thirdparty_app.proto
+index ab04d0eed..0ca4a61fc 100644
+--- a/GBProtobufGenerator/src/main/proto/xiaomi/wear_thirdparty_app.proto
++++ b/GBProtobufGenerator/src/main/proto/xiaomi/wear_thirdparty_app.proto
+@@ -11,22 +11,25 @@ message Rpk{
+ 
+   optional RpkInstallStart rpkInstallStart = 3;
+ 
+-  // 20, 4 - launch the wear app before messaging it; band answers 20, 6 with rpkDel set to the app
++  // 20, 4 - launch the wear app. the band sends 20, 6 with rpkDel once the app launches and again
++  // after every reconnect while it is open
+   optional RpkLaunch rpkLaunch = 6;
+-  // 20, 7 - end of a message session
+-  optional RpkSessionEnd rpkSessionEnd = 8;
+-  // 20, 8 - message for the wear app
++  // 20, 7 - status of the phone app, sent to the wear app
++  optional RpkAppStatus rpkAppStatus = 8;
++  // 20, 8 - message for the wear app. 20, 9 - message from the wear app
+   optional RpkMessage rpkMessage = 9;
+ }
+ 
+ message RpkLaunch {
+   optional RpkInfoList app = 1; // id + sha from the rpk list
+-  optional string wearPackage = 2; // package of the app on the band; the band also accepts the rpk id
++  // Xiaomi's Wearable SDK's launchWearApp uri (Xiaomi's docs say this is a page path). Seems
++  // ignored by the band, apps always open at their entry page.
++  optional string uri = 2;
+ }
+ 
+-message RpkSessionEnd {
++message RpkAppStatus {
+   optional RpkInfoList app = 1;
+-  optional uint32 unknown2 = 2; // 1
++  optional uint32 status = 2; // 1 connected, 2 disconnected, 3 uninstalled
+ }
+ 
+ message RpkMessage {
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/EventHandler.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/EventHandler.java
+index 04387e85f..09859589a 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/EventHandler.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/EventHandler.java
+@@ -185,6 +185,19 @@ public interface EventHandler {
+      */
+     void onSendWatchAppMessage(@NonNull String appId, @NonNull byte[] payload);
+ 
++    /**
++     * Launch an app installed on the device.
++     * @param appId the app's id as listed by the device
++     */
++    void onLaunchWatchApp(@NonNull String appId);
++
++    /**
++     * Tell an app installed on the device whether its companion app on the phone is listening for its messages.
++     * @param appId the app's id as listed by the device
++     * @param connected whether the companion app is listening
++     */
++    void onSetCompanionAppStatus(@NonNull String appId, boolean connected);
++
+     void onSetGpsLocation(@NonNull Location location);
+ 
+     void onSleepAsAndroidAction(String action, Bundle extras);
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiver.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiver.java
+index 2abdef855..b8268e994 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiver.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiver.java
+@@ -76,6 +76,8 @@ public class IntentApiReceiver extends BroadcastReceiver {
+     public static final String COMMAND_TRIGGER_DATABASE_EXPORT = "nodomain.freeyourgadget.gadgetbridge.command.TRIGGER_DATABASE_EXPORT";
+     public static final String COMMAND_TRIGGER_ZIP_EXPORT = "nodomain.freeyourgadget.gadgetbridge.command.TRIGGER_ZIP_EXPORT";
+     public static final String COMMAND_SEND_WATCH_APP_MESSAGE = "nodomain.freeyourgadget.gadgetbridge.command.SEND_WATCH_APP_MESSAGE";
++    public static final String COMMAND_LAUNCH_WATCH_APP = "nodomain.freeyourgadget.gadgetbridge.command.LAUNCH_WATCH_APP";
++    public static final String COMMAND_SET_COMPANION_APP_STATUS = "nodomain.freeyourgadget.gadgetbridge.command.SET_COMPANION_APP_STATUS";
+     public static final String COMMAND_DEBUG_SEND_NOTIFICATION = "nodomain.freeyourgadget.gadgetbridge.command.DEBUG_SEND_NOTIFICATION";
+     public static final String COMMAND_DEBUG_INCOMING_CALL = "nodomain.freeyourgadget.gadgetbridge.command.DEBUG_INCOMING_CALL";
+     public static final String COMMAND_DEBUG_END_CALL = "nodomain.freeyourgadget.gadgetbridge.command.DEBUG_END_CALL";
+@@ -162,15 +164,8 @@ public class IntentApiReceiver extends BroadcastReceiver {
+                 break;
+ 
+             case COMMAND_SEND_WATCH_APP_MESSAGE: {
+-                final DeviceService deviceService = getDeviceService(intent);
+-                final GBDevice device = deviceService != null ? deviceService.getDevice() : null;
+-                if (device == null) {
+-                    LOG.warn("Watch app message needs the device extra with a known device");
+-                    return;
+-                }
+-                if (!GBApplication.getDeviceSpecificSharedPrefs(device.getAddress())
+-                        .getBoolean(THIRD_PARTY_APPS_WATCH_APP_MESSAGES, false)) {
+-                    LOG.warn("Intent API watch app messages not allowed for {}", device.getAliasOrName());
++                final DeviceService deviceService = getWatchAppMessagesDeviceService(intent);
++                if (deviceService == null) {
+                     return;
+                 }
+                 final String appId = intent.getStringExtra("appId");
+@@ -179,11 +174,43 @@ public class IntentApiReceiver extends BroadcastReceiver {
+                     LOG.warn("Watch app message needs the appId and payload extras");
+                     return;
+                 }
+-                LOG.info("Sending a message to watch app {} on {}", appId, device.getAliasOrName());
++                LOG.info("Sending a message to watch app {} on {}", appId, deviceService.getDevice().getAliasOrName());
+                 deviceService.onSendWatchAppMessage(appId, payload.getBytes(StandardCharsets.UTF_8));
+                 break;
+             }
+ 
++            case COMMAND_LAUNCH_WATCH_APP: {
++                final DeviceService deviceService = getWatchAppMessagesDeviceService(intent);
++                if (deviceService == null) {
++                    return;
++                }
++                final String appId = intent.getStringExtra("appId");
++                if (appId == null) {
++                    LOG.warn("Watch app launch needs the appId extra");
++                    return;
++                }
++                LOG.info("Launching watch app {} on {}", appId, deviceService.getDevice().getAliasOrName());
++                deviceService.onLaunchWatchApp(appId);
++                break;
++            }
++
++            case COMMAND_SET_COMPANION_APP_STATUS: {
++                final DeviceService deviceService = getWatchAppMessagesDeviceService(intent);
++                if (deviceService == null) {
++                    return;
++                }
++                final String appId = intent.getStringExtra("appId");
++                if (appId == null || !intent.hasExtra("connected")) {
++                    LOG.warn("Companion app status needs the appId and connected extras");
++                    return;
++                }
++                final boolean connected = intent.getBooleanExtra("connected", false);
++                LOG.info("Setting the companion app of watch app {} on {} to {}", appId,
++                        deviceService.getDevice().getAliasOrName(), connected ? "connected" : "disconnected");
++                deviceService.onSetCompanionAppStatus(appId, connected);
++                break;
++            }
++
+             case COMMAND_DEBUG_SEND_NOTIFICATION: {
+                 if (!prefs.getBoolean(INTENT_API_ALLOW_DEBUG_COMMANDS, false)) {
+                     LOG.warn(msgDebugNotAllowed, COMMAND_DEBUG_SEND_NOTIFICATION);
+@@ -371,6 +398,8 @@ public class IntentApiReceiver extends BroadcastReceiver {
+         intentFilter.addAction(COMMAND_TRIGGER_DATABASE_EXPORT);
+         intentFilter.addAction(COMMAND_TRIGGER_ZIP_EXPORT);
+         intentFilter.addAction(COMMAND_SEND_WATCH_APP_MESSAGE);
++        intentFilter.addAction(COMMAND_LAUNCH_WATCH_APP);
++        intentFilter.addAction(COMMAND_SET_COMPANION_APP_STATUS);
+         intentFilter.addAction(COMMAND_DEBUG_SEND_NOTIFICATION);
+         intentFilter.addAction(COMMAND_DEBUG_INCOMING_CALL);
+         intentFilter.addAction(COMMAND_DEBUG_END_CALL);
+@@ -549,4 +578,23 @@ public class IntentApiReceiver extends BroadcastReceiver {
+         final DeviceService deviceService = globalService.forDevice(device);
+         return deviceService;
+     }
++
++    /**
++     * @return the service of the device in the device extra if it allows watch app messages, null otherwise
++     */
++    @Nullable
++    private static DeviceService getWatchAppMessagesDeviceService(@NonNull final Intent intent) {
++        final DeviceService deviceService = getDeviceService(intent);
++        final GBDevice device = deviceService != null ? deviceService.getDevice() : null;
++        if (device == null) {
++            LOG.warn("Watch app commands need the device extra with a known device");
++            return null;
++        }
++        if (!GBApplication.getDeviceSpecificSharedPrefs(device.getAddress())
++                .getBoolean(THIRD_PARTY_APPS_WATCH_APP_MESSAGES, false)) {
++            LOG.warn("Intent API watch app messages not allowed for {}", device.getAliasOrName());
++            return null;
++        }
++        return deviceService;
++    }
+ }
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/impl/GBDeviceService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/impl/GBDeviceService.java
+index 97aa250dd..cf0c2b39b 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/impl/GBDeviceService.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/impl/GBDeviceService.java
+@@ -587,6 +587,21 @@ public class GBDeviceService implements DeviceService {
+         invokeService(intent);
+     }
+ 
++    @Override
++    public void onLaunchWatchApp(@NonNull final String appId) {
++        Intent intent = createIntent().setAction(ACTION_LAUNCH_WATCH_APP)
++                .putExtra(EXTRA_WATCH_APP_ID, appId);
++        invokeService(intent);
++    }
++
++    @Override
++    public void onSetCompanionAppStatus(@NonNull final String appId, final boolean connected) {
++        Intent intent = createIntent().setAction(ACTION_SET_COMPANION_APP_STATUS)
++                .putExtra(EXTRA_WATCH_APP_ID, appId)
++                .putExtra(EXTRA_COMPANION_APP_CONNECTED, connected);
++        invokeService(intent);
++    }
++
+     @Override
+     public void onPowerOff() {
+         Intent intent = createIntent().setAction(ACTION_POWER_OFF);
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/model/DeviceService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/model/DeviceService.java
+index 66be61188..50dccc47c 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/model/DeviceService.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/model/DeviceService.java
+@@ -88,6 +88,8 @@ public interface DeviceService extends EventHandler {
+     String ACTION_SET_LED_COLOR = PREFIX + ".action.set_led_color";
+     String ACTION_POWER_OFF = PREFIX + ".action.power_off";
+     String ACTION_SEND_WATCH_APP_MESSAGE = PREFIX + ".action.send_watch_app_message";
++    String ACTION_LAUNCH_WATCH_APP = PREFIX + ".action.launch_watch_app";
++    String ACTION_SET_COMPANION_APP_STATUS = PREFIX + ".action.set_companion_app_status";
+     String ACTION_CAMERA_STATUS_CHANGE = PREFIX + ".action.camera_status_change";
+     String ACTION_REQUEST_MUSIC_LIST = PREFIX + ".action.request_music_list";
+     String ACTION_REQUEST_MUSIC_OPERATION = PREFIX + ".action.request_music_operation";
+@@ -139,6 +141,7 @@ public interface DeviceService extends EventHandler {
+     String EXTRA_LED_COLOR = "led_color";
+     String EXTRA_WATCH_APP_ID = "watch_app_id";
+     String EXTRA_WATCH_APP_PAYLOAD = "watch_app_payload";
++    String EXTRA_COMPANION_APP_CONNECTED = "companion_app_connected";
+     String EXTRA_GPS_LOCATION = "gps_location";
+     String EXTRA_CAMERA_EVENT = "event";
+     String EXTRA_CAMERA_FILENAME = "filename";
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/AbstractDeviceSupport.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/AbstractDeviceSupport.java
+index e2da719be..a4ebe82df 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/AbstractDeviceSupport.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/AbstractDeviceSupport.java
+@@ -254,6 +254,16 @@ public abstract class AbstractDeviceSupport implements DeviceSupport {
+ 
+     }
+ 
++    @Override
++    public void onLaunchWatchApp(@NonNull final String appId) {
++
++    }
++
++    @Override
++    public void onSetCompanionAppStatus(@NonNull final String appId, final boolean connected) {
++
++    }
++
+     /**
+      * If the device can be turned off by sending a command, this method
+      * can be overridden and implemented by the device support class.
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/DeviceActionHandler.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/DeviceActionHandler.java
+index 4744a5af4..764bb6d84 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/DeviceActionHandler.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/DeviceActionHandler.java
+@@ -352,6 +352,24 @@ public class DeviceActionHandler {
+                 deviceSupport.onSendWatchAppMessage(appId, payload);
+                 break;
+             }
++            case ACTION_LAUNCH_WATCH_APP: {
++                final String appId = intentCopy.getStringExtra(EXTRA_WATCH_APP_ID);
++                if (appId == null) {
++                    LOG.warn("Watch app launch without app id");
++                    break;
++                }
++                deviceSupport.onLaunchWatchApp(appId);
++                break;
++            }
++            case ACTION_SET_COMPANION_APP_STATUS: {
++                final String appId = intentCopy.getStringExtra(EXTRA_WATCH_APP_ID);
++                if (appId == null || !intentCopy.hasExtra(EXTRA_COMPANION_APP_CONNECTED)) {
++                    LOG.warn("Companion app status without app id or connected");
++                    break;
++                }
++                deviceSupport.onSetCompanionAppStatus(appId, intentCopy.getBooleanExtra(EXTRA_COMPANION_APP_CONNECTED, false));
++                break;
++            }
+             case ACTION_SET_FM_FREQUENCY:
+                 final float frequency = intentCopy.getFloatExtra(EXTRA_FM_FREQUENCY, -1);
+                 if (frequency != -1) {
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/ServiceDeviceSupport.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/ServiceDeviceSupport.java
+index 2a757390b..88cf2f34d 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/ServiceDeviceSupport.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/ServiceDeviceSupport.java
+@@ -572,6 +572,22 @@ public class ServiceDeviceSupport implements DeviceSupport {
+         delegate.onSendWatchAppMessage(appId, payload);
+     }
+ 
++    @Override
++    public void onLaunchWatchApp(@NonNull final String appId) {
++        if (checkBusy("launch watch app")) {
++            return;
++        }
++        delegate.onLaunchWatchApp(appId);
++    }
++
++    @Override
++    public void onSetCompanionAppStatus(@NonNull final String appId, final boolean connected) {
++        if (checkBusy("set companion app status")) {
++            return;
++        }
++        delegate.onSetCompanionAppStatus(appId, connected);
++    }
++
+     @Override
+     public void onPowerOff() {
+         if (checkBusy("power off event")) {
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/XiaomiSupport.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/XiaomiSupport.java
+index 00438ebad..41b10ab36 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/XiaomiSupport.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/XiaomiSupport.java
+@@ -400,6 +400,16 @@ public class XiaomiSupport extends AbstractBluetoothDeviceSupport {
+         rpkService.sendWearAppMessage(appId, payload);
+     }
+ 
++    @Override
++    public void onLaunchWatchApp(@NonNull final String appId) {
++        rpkService.startWearApp(appId);
++    }
++
++    @Override
++    public void onSetCompanionAppStatus(@NonNull final String appId, final boolean connected) {
++        rpkService.setCompanionAppStatus(appId, connected);
++    }
++
+     @Override
+     public void onFetchRecordedData(final int dataTypes) {
+         healthService.onFetchRecordedData(dataTypes);
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
+index 5cf5ec57d..300728c9a 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
+@@ -16,37 +16,39 @@
+     along with this program.  If not, see <https://www.gnu.org/licenses/>. */
+ package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.services;
+ 
++import android.content.Intent;
++
+ import com.google.protobuf.ByteString;
+ 
+ import org.slf4j.Logger;
+ import org.slf4j.LoggerFactory;
+ 
+-import java.util.ArrayDeque;
+ import java.util.ArrayList;
+ import java.util.Collection;
+ import java.util.Collections;
+ import java.util.HashMap;
+-import java.util.HashSet;
+ import java.util.List;
+ import java.util.Map;
+-import java.util.Queue;
+-import java.util.Set;
+ import java.util.UUID;
++import java.util.function.Consumer;
+ 
++import nodomain.freeyourgadget.gadgetbridge.GBApplication;
+ import nodomain.freeyourgadget.gadgetbridge.R;
+ import nodomain.freeyourgadget.gadgetbridge.deviceevents.GBDeviceEventAppInfo;
+ import nodomain.freeyourgadget.gadgetbridge.devices.xiaomi.XiaomiFWHelper;
++import nodomain.freeyourgadget.gadgetbridge.externalevents.IntentApiReceiver;
+ import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice;
+ import nodomain.freeyourgadget.gadgetbridge.impl.GBDeviceApp;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.Rpk;
++import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkAppStatus;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkInfo;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkInfoList;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkLaunch;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkList;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkMessage;
+-import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkSessionEnd;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.XiaomiProto;
+ import nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.XiaomiSupport;
++import nodomain.freeyourgadget.gadgetbridge.util.AndroidUtils;
+ import nodomain.freeyourgadget.gadgetbridge.util.GB;
+ 
+ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDataUploadService.Callback {
+@@ -61,13 +63,23 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+     public static final int CMD_RPK_INSTALLED = 2;
+     public static final int CMD_RPK_LAUNCH = 4;
+     public static final int CMD_RPK_LAUNCHED = 6;
+-    public static final int CMD_RPK_SESSION_END = 7;
+-    public static final int CMD_RPK_MESSAGE = 8;
++    public static final int CMD_RPK_APP_STATUS = 7;
++    public static final int CMD_RPK_MESSAGE_TO_WATCH = 8;
++    public static final int CMD_RPK_MESSAGE_FROM_WATCH = 9;
++
++    public static final int RPK_APP_STATUS_CONNECTED = 1;
++    public static final int RPK_APP_STATUS_DISCONNECTED = 2;
++    public static final int RPK_APP_STATUS_UNINSTALLED = 3;
+ 
+-    // Messages waiting for CMD_RPK_LAUNCHED, by rpk id, oldest first
+-    private final Map<String, Queue<byte[]>> pendingMessages = new HashMap<>();
+-    // Rpk ids to launch once the rpk list arrives
+-    private final Set<String> awaitingList = new HashSet<>();
++    // Broadcast to the companion app with the same package as the wear app that sent the message
++    public static final String ACTION_WATCH_APP_MESSAGE = "nodomain.freeyourgadget.gadgetbridge.action.WATCH_APP_MESSAGE";
++    public static final String EXTRA_APP_ID = "appId";
++    public static final String EXTRA_PAYLOAD = "payload";
++
++    // Actions waiting for rpk list, by rpk id, oldest first.
++    private final Map<String, List<Consumer<RpkInfoList>>> awaitingSha = new HashMap<>();
++    // Whether the companion app of each rpk id said it is listening, kept across band reconnects.
++    private final Map<String, Boolean> companionAppConnected = new HashMap<>();
+ 
+ 
+     // Not null if we're installing a firmware
+@@ -86,6 +98,9 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+             case CMD_RPK_LAUNCHED:
+                 onWearAppLaunched(cmd.getRpk().getRpkDel());
+                 return;
++            case CMD_RPK_MESSAGE_FROM_WATCH:
++                onWearAppMessage(cmd.getRpk().getRpkMessage());
++                return;
+             case CMD_RPK_LIST:
+                 handleRpkList(cmd.getRpk().getRpkList());
+                 return;
+@@ -116,87 +131,171 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+     }
+ 
+     /**
+-     * Send a message to an app installed on the band, as observed between the official app and the band:
+-     * launch the app (CMD_RPK_LAUNCH), wait for CMD_RPK_LAUNCHED, send CMD_RPK_MESSAGE, end with CMD_RPK_SESSION_END.
+-     * Messages sent before the app reports it launched are queued and all sent in that session, in order.
++     * Send a message to an app installed on the band. Like the official app, this offers no
++     * guarantees about delivery. The wear app must be active for a message to reach it.
+      *
+      * @param appId rpk id as reported in the rpk list
+      */
+     public void sendWearAppMessage(final String appId, final byte[] payload) {
+-        pendingMessages.computeIfAbsent(appId, k -> new ArrayDeque<>()).add(payload);
+-        if (!shaMap.containsKey(appId)) {
+-            // sha is only known from the rpk list, which is fetched on demand
+-            LOG.debug("Rpk {} not in the cached list, requesting it", appId);
+-            awaitingList.add(appId);
+-            requestRpkList();
+-            return;
+-        }
+-        launchWearApp(appId);
++        withRpkRef(appId, ref -> getSupport().sendCommand("wear app message " + appId, buildMessageCommand(ref, payload)));
++    }
++
++    /**
++     * Launch an app installed on the band.
++     *
++     * @param appId rpk id as reported in the rpk list
++     */
++    public void startWearApp(final String appId) {
++        withRpkRef(appId, ref -> launchWearApp(appId, ref));
+     }
+ 
+-    private void launchWearApp(final String appId) {
++    private void launchWearApp(final String appId, final RpkInfoList rpkRef) {
+         LOG.debug("Launching {}", appId);
+-        // The official app sends the package of the app on the band as launch target; the band also accepts the rpk id
+-        getSupport().sendCommand("launch wear app " + appId, buildLaunchCommand(rpkRef(appId, shaMap.get(appId)), appId));
++        // Field 2 is the uri parameter in the SDK's launchWearApp. The band seems to ignore it
++        // (Band 9, fw 2.2.90). The app always opens on its entry page, independent of which uri is
++        // sent, or whether it's sent at all.
++        getSupport().sendCommand("launch wear app " + appId, buildLaunchCommand(rpkRef, appId));
+     }
+ 
+-    private void launchAwaitingApps() {
+-        for (final String appId : awaitingList) {
+-            if (shaMap.containsKey(appId)) {
+-                launchWearApp(appId);
+-            } else {
+-                LOG.warn("Rpk {} not installed, known: {}", appId, shaMap.keySet());
+-                pendingMessages.remove(appId);
++    private void runAwaitingActions() {
++        for (final Map.Entry<String, List<Consumer<RpkInfoList>>> entry : awaitingSha.entrySet()) {
++            final ByteString sha = shaMap.get(entry.getKey());
++            if (sha == null) {
++                LOG.warn("Rpk {} not installed but action was waiting for it.", entry.getKey());
++                continue;
++            }
++
++            final RpkInfoList ref = rpkRef(entry.getKey(), sha);
++            for (final Consumer<RpkInfoList> action : entry.getValue()) {
++                action.accept(ref);
+             }
+         }
+-        awaitingList.clear();
++        awaitingSha.clear();
+     }
+ 
+     private void onWearAppLaunched(final RpkInfoList app) {
+-        final Queue<byte[]> payloads = pendingMessages.remove(app.getId());
+-        if (payloads == null) {
+-            LOG.debug("Wear app {} launched, no pending message", app.getId());
+-            return;
+-        }
+         final RpkInfoList ref = rpkRef(app.getId(), app.getSha());
+-        for (final byte[] payload : payloads) {
+-            getSupport().sendCommand("wear app message " + app.getId(), buildMessageCommand(ref, payload));
++        sendAppStatus(ref, companionAppStatus(app.getId()));
++    }
++
++    /**
++     * The wear app waits for the status of its companion phone app (a phone app with the same
++     * package name as the wear app) after it launches. If not received, getApkStatus() times out
++     * on the watch.
++     * Here, uninstalled means the companion app is not installed, connected means that there's an
++     * active connection to the companion app, and disconnected means that connection was severed
++     * (when third party app messages are disabled, or the companion app said it is not listening).
++     */
++    private int companionAppStatus(final String appId) {
++        if (!watchAppMessagesAllowed()) {
++            LOG.debug("Watch app messages not allowed for {}, companion app of {} disconnected", getSupport().getDevice().getAliasOrName(), appId);
++            return RPK_APP_STATUS_DISCONNECTED;
+         }
+-        getSupport().sendCommand("wear app session end " + app.getId(), buildSessionEndCommand(ref));
++        if (!AndroidUtils.isPackageInstalled(appId)) {
++            LOG.debug("Companion app {} not installed", appId);
++            return RPK_APP_STATUS_UNINSTALLED;
++        }
++        final Boolean connected = companionAppConnected.get(appId);
++        if (connected != null && !connected) {
++            LOG.debug("Companion app {} said it is not listening", appId);
++            return RPK_APP_STATUS_DISCONNECTED;
++        }
++        return RPK_APP_STATUS_CONNECTED;
++    }
++
++    /**
++     * The companion app of a wear app says whether it is listening, just as an app binding or unbinding
++     * the official app's SDK would.
++     * Tell the wear app the new status now, and answer later status requests with this new status.
++     *
++     * @param appId rpk id as reported in the rpk list
++     */
++    public void setCompanionAppStatus(final String appId, final boolean connected) {
++        companionAppConnected.put(appId, connected);
++        withRpkRef(appId, ref -> sendAppStatus(ref, companionAppStatus(appId)));
++    }
++
++    private void sendAppStatus(final RpkInfoList app, final int status) {
++        getSupport().sendCommand("wear app status " + app.getId(), buildAppStatusCommand(app, status));
++    }
++
++    /**
++     * Send a message from a wear app to its companion phone app (same package name). The band only
++     * lets wear apps send JSON.
++     */
++    private void onWearAppMessage(final RpkMessage message) {
++        final String appId = message.getApp().getId();
++        final GBDevice device = getSupport().getDevice();
++        if (!watchAppMessagesAllowed()) {
++            LOG.debug("Watch app messages not allowed for {}, dropping message from {}", device.getAliasOrName(), appId);
++            return;
++        }
++        LOG.debug("Message from wear app {}, {} bytes", appId, message.getPayload().size());
++        final Intent intent = new Intent(ACTION_WATCH_APP_MESSAGE)
++                .setPackage(appId)
++                .putExtra(IntentApiReceiver.EXTRA_DEVICE, device.getAddress())
++                .putExtra(EXTRA_APP_ID, appId)
++                .putExtra(EXTRA_PAYLOAD, message.getPayload().toStringUtf8());
++        getSupport().getContext().sendBroadcast(intent);
++    }
++
++    private boolean watchAppMessagesAllowed() {
++        return GBApplication.getDeviceSpecificSharedPrefs(getSupport().getDevice().getAddress())
++                .getBoolean(IntentApiReceiver.THIRD_PARTY_APPS_WATCH_APP_MESSAGES, false);
+     }
+ 
+     @Override
+     public void onDisconnect() {
+-        // Otherwise messages from before the disconnect would go out with the next one, possibly much later
+-        pendingMessages.clear();
+-        awaitingList.clear();
++        // Clear all pending actions, otherwise commands (and thus messages) from before the
++        // disconnect would run on the next rpk list, possibly much later.
++        awaitingSha.clear();
+     }
+ 
+     static RpkInfoList rpkRef(final String id, final ByteString sha) {
+         return RpkInfoList.newBuilder().setId(id).setSha(sha).build();
+     }
+ 
+-    static XiaomiProto.Command buildLaunchCommand(final RpkInfoList app, final String wearPackage) {
++    /**
++     * Runs an action whenever the sha of the rpk is known. If it's available immediately, the
++     * action runs immediately. Otherwise, it's queued to be run when the rpk list is next received,
++     * and the rpk list is requested.
++     *
++     * @param appId rpk id as reported in the rpk list.
++     * @param action the action to be executed once the sha is obtained.
++     */
++    private void withRpkRef(final String appId, final Consumer<RpkInfoList> action) {
++        final ByteString sha = shaMap.get(appId);
++        if (sha != null) {
++            action.accept(rpkRef(appId, sha));
++        } else {
++            // sha is only known from the rpk list, which is fetched on demand
++            LOG.debug("Rpk {} not in the cached list, requesting it", appId);
++            awaitingSha.computeIfAbsent(appId, k -> new ArrayList<>()).add(action);
++            requestRpkList();
++        }
++    }
++
++    static XiaomiProto.Command buildLaunchCommand(final RpkInfoList app, final String uri) {
+         return XiaomiProto.Command.newBuilder()
+                 .setType(COMMAND_TYPE)
+                 .setSubtype(CMD_RPK_LAUNCH)
+-                .setRpk(Rpk.newBuilder().setRpkLaunch(RpkLaunch.newBuilder().setApp(app).setWearPackage(wearPackage)))
++                .setRpk(Rpk.newBuilder().setRpkLaunch(RpkLaunch.newBuilder().setApp(app).setUri(uri)))
+                 .build();
+     }
+ 
+     static XiaomiProto.Command buildMessageCommand(final RpkInfoList app, final byte[] payload) {
+         return XiaomiProto.Command.newBuilder()
+                 .setType(COMMAND_TYPE)
+-                .setSubtype(CMD_RPK_MESSAGE)
++                .setSubtype(CMD_RPK_MESSAGE_TO_WATCH)
+                 .setRpk(Rpk.newBuilder().setRpkMessage(RpkMessage.newBuilder().setApp(app).setPayload(ByteString.copyFrom(payload))))
+                 .build();
+     }
+ 
+-    static XiaomiProto.Command buildSessionEndCommand(final RpkInfoList app) {
++    static XiaomiProto.Command buildAppStatusCommand(final RpkInfoList app, final int status) {
+         return XiaomiProto.Command.newBuilder()
+                 .setType(COMMAND_TYPE)
+-                .setSubtype(CMD_RPK_SESSION_END)
+-                .setRpk(Rpk.newBuilder().setRpkSessionEnd(RpkSessionEnd.newBuilder().setApp(app).setUnknown2(1)))
++                .setSubtype(CMD_RPK_APP_STATUS)
++                .setRpk(Rpk.newBuilder().setRpkAppStatus(RpkAppStatus.newBuilder().setApp(app).setStatus(status)))
+                 .build();
+     }
+ 
+@@ -269,7 +368,7 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+         appInfoCmd.apps = appsAndFaces.toArray(new GBDeviceApp[0]);
+         getSupport().evaluateGBDeviceEvent(appInfoCmd);
+ 
+-        launchAwaitingApps();
++        runAwaitingActions();
+     }
+ 
+ 
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index a6cde2544..f154ebb50 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -4578,8 +4578,8 @@
+     <string name="intent_api_broadcast_activity_sync_title">Broadcast on activity sync finish</string>
+     <string name="intent_api_broadcast_activity_sync_summary">Broadcast an intent when activity sync finishes for any device</string>
+     <string name="intent_activity_sync_title">Activity sync</string>
+-    <string name="intent_api_allow_watch_app_messages_title">Allow messages to watch apps</string>
+-    <string name="intent_api_allow_watch_app_messages_summary">Allow other apps to send messages to apps installed on the watch via Intent API</string>
++    <string name="intent_api_allow_watch_app_messages_title">Allow 3rd party apps to interact with watch apps</string>
++    <string name="intent_api_allow_watch_app_messages_summary">Allow other apps to launch and exchange messages with apps installed on the watch via Intent API</string>
+     <string name="intent_api_allow_debug_commands_title">Allow Debug Commands</string>
+     <string name="intent_api_allow_debug_commands_summary">Allow triggering debug menu commands via Intent API</string>
+     <string name="intent_api_allow_global_settings_summary">Allow 3rd party apps to set global Gadgetbridge settings through intents. Please restart Gadgetbridge in order to take effect.</string>
+diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiverTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiverTest.java
+index 3a3d60109..7c38be893 100644
+--- a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiverTest.java
++++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiverTest.java
+@@ -2,6 +2,7 @@ package nodomain.freeyourgadget.gadgetbridge.externalevents;
+ 
+ import static org.junit.Assert.assertArrayEquals;
+ import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
+ import static org.junit.Assert.assertNotNull;
+ import static org.junit.Assert.assertNull;
+ import static org.robolectric.Shadows.shadowOf;
+@@ -86,6 +87,72 @@ public class IntentApiReceiverTest extends TestBase {
+         assertNull(nextStartedService());
+     }
+ 
++    @Test
++    public void launchWatchApp_sentToDeviceThatAllowsIt() {
++        allowWatchAppMessages(ADDRESS);
++
++        receiver.onReceive(getContext(), launchWatchApp(ADDRESS));
++
++        final Intent forwarded = nextStartedService();
++        assertNotNull(forwarded);
++        assertEquals(DeviceService.ACTION_LAUNCH_WATCH_APP, forwarded.getAction());
++        assertEquals(APP_ID, forwarded.getStringExtra(DeviceService.EXTRA_WATCH_APP_ID));
++    }
++
++    @Test
++    public void launchWatchApp_rejectedWhenDeviceDoesNotAllowIt() {
++        receiver.onReceive(getContext(), launchWatchApp(ADDRESS));
++
++        assertNull(nextStartedService());
++    }
++
++    @Test
++    public void launchWatchApp_rejectedWithoutDevice() {
++        allowWatchAppMessages(ADDRESS);
++
++        receiver.onReceive(getContext(), launchWatchApp(null));
++
++        assertNull(nextStartedService());
++    }
++
++    @Test
++    public void companionAppStatus_sentToDeviceThatAllowsIt() {
++        allowWatchAppMessages(ADDRESS);
++
++        receiver.onReceive(getContext(), companionAppStatus(ADDRESS, false));
++
++        final Intent forwarded = nextStartedService();
++        assertNotNull(forwarded);
++        assertEquals(DeviceService.ACTION_SET_COMPANION_APP_STATUS, forwarded.getAction());
++        assertEquals(APP_ID, forwarded.getStringExtra(DeviceService.EXTRA_WATCH_APP_ID));
++        assertFalse(forwarded.getBooleanExtra(DeviceService.EXTRA_COMPANION_APP_CONNECTED, true));
++    }
++
++    @Test
++    public void companionAppStatus_rejectedWhenDeviceDoesNotAllowIt() {
++        receiver.onReceive(getContext(), companionAppStatus(ADDRESS, false));
++
++        assertNull(nextStartedService());
++    }
++
++    @Test
++    public void companionAppStatus_rejectedWithoutDevice() {
++        allowWatchAppMessages(ADDRESS);
++
++        receiver.onReceive(getContext(), companionAppStatus(null, false));
++
++        assertNull(nextStartedService());
++    }
++
++    @Test
++    public void companionAppStatus_rejectedWithoutConnected() {
++        allowWatchAppMessages(ADDRESS);
++
++        receiver.onReceive(getContext(), companionAppStatus(ADDRESS, null));
++
++        assertNull(nextStartedService());
++    }
++
+     private void allowWatchAppMessages(final String address) {
+         GBApplication.getDeviceSpecificSharedPrefs(address).edit()
+                 .putBoolean(IntentApiReceiver.THIRD_PARTY_APPS_WATCH_APP_MESSAGES, true)
+@@ -102,6 +169,27 @@ public class IntentApiReceiverTest extends TestBase {
+         return intent;
+     }
+ 
++    private Intent launchWatchApp(final String address) {
++        final Intent intent = new Intent(IntentApiReceiver.COMMAND_LAUNCH_WATCH_APP)
++                .putExtra("appId", APP_ID);
++        if (address != null) {
++            intent.putExtra(IntentApiReceiver.EXTRA_DEVICE, address);
++        }
++        return intent;
++    }
++
++    private Intent companionAppStatus(final String address, final Boolean connected) {
++        final Intent intent = new Intent(IntentApiReceiver.COMMAND_SET_COMPANION_APP_STATUS)
++                .putExtra("appId", APP_ID);
++        if (connected != null) {
++            intent.putExtra("connected", connected.booleanValue());
++        }
++        if (address != null) {
++            intent.putExtra(IntentApiReceiver.EXTRA_DEVICE, address);
++        }
++        return intent;
++    }
++
+     private Intent nextStartedService() {
+         return shadowOf((Application) app).getNextStartedService();
+     }
+diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java
+index 702822232..7dd6a675f 100644
+--- a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java
++++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java
+@@ -1,5 +1,9 @@
+ package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.services;
+ 
++import static org.robolectric.Shadows.shadowOf;
++
++import android.content.Intent;
++
+ import com.google.protobuf.ByteString;
+ 
+ import org.junit.Assert;
+@@ -9,21 +13,29 @@ import org.junit.runner.RunWith;
+ import org.mockito.ArgumentCaptor;
+ import org.mockito.Mockito;
+ import org.robolectric.RobolectricTestRunner;
++import org.robolectric.RuntimeEnvironment;
+ import org.robolectric.annotation.Config;
+ 
+ import java.nio.charset.StandardCharsets;
+ import java.util.List;
++import java.util.stream.Collectors;
+ 
++import nodomain.freeyourgadget.gadgetbridge.GBApplication;
++import nodomain.freeyourgadget.gadgetbridge.externalevents.IntentApiReceiver;
++import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.Rpk;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkInfoList;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkList;
++import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkMessage;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.XiaomiProto;
+ import nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.XiaomiSupport;
+ import nodomain.freeyourgadget.gadgetbridge.test.GBTestApplication;
+ 
+ /**
+- * Order of commands when messaging a watch app: rpk list (only while the app's sha is unknown), launch,
+- * then message and session end once the band reports the app launched.
++ * Order of commands when messaging a watch app: rpk list (only while the app's sha is unknown),
++ * then message. When a band reports an app launched, the status is DISCONNECTED while app messages
++ * are disabled, UNINSTALLED without an Android app of the same package name, and CONNECTED
++ * otherwise.
+  */
+ @RunWith(RobolectricTestRunner.class)
+ @Config(sdk = 23, application = GBTestApplication.class)
+@@ -31,6 +43,7 @@ public class XiaomiRpkMessageFlowTest {
+     private static final String APP_ID = "org.example.watchapp";
+     private static final ByteString SHA = ByteString.copyFrom(new byte[20]);
+     private static final byte[] PAYLOAD = "{\"value\":1}".getBytes(StandardCharsets.UTF_8);
++    private static final String ADDRESS = "AA:BB:CC:DD:EE:FF";
+ 
+     private XiaomiSupport support;
+     private XiaomiRpkService service;
+@@ -39,39 +52,93 @@ public class XiaomiRpkMessageFlowTest {
+     public void setUp() {
+         support = Mockito.mock(XiaomiSupport.class);
+         Mockito.when(support.getWatchfaceService()).thenReturn(Mockito.mock(XiaomiWatchfaceService.class));
++        final GBDevice device = Mockito.mock(GBDevice.class);
++        Mockito.when(device.getAddress()).thenReturn(ADDRESS);
++        Mockito.when(support.getDevice()).thenReturn(device);
++        Mockito.when(support.getContext()).thenReturn(RuntimeEnvironment.getApplication());
+         service = new XiaomiRpkService(support);
+     }
+ 
+     @Test
+-    public void unknownAppFetchesListThenLaunchesThenSends() {
++    public void unknownAppFetchesListThenSends() {
+         service.sendWearAppMessage(APP_ID, PAYLOAD);
+         Mockito.verify(support).sendCommand(Mockito.anyString(), Mockito.eq(XiaomiRpkService.COMMAND_TYPE),
+                 Mockito.eq(XiaomiRpkService.CMD_RPK_LIST));
+         Assert.assertTrue(sentCommands().isEmpty());
+ 
++        service.handleCommand(rpkList(APP_ID));
++        final List<XiaomiProto.Command> sent = sentCommands();
++        Assert.assertEquals(1, sent.size());
++        final XiaomiProto.Command cmd = sent.get(0);
++        Assert.assertEquals(XiaomiRpkService.CMD_RPK_MESSAGE_TO_WATCH, cmd.getSubtype());
++        Assert.assertArrayEquals(PAYLOAD, cmd.getRpk().getRpkMessage().getPayload().toByteArray());
++    }
++
++    @Test
++    public void knownAppMessageIsSentWithoutLaunchingOrFetchingTheList() {
++        service.handleCommand(rpkList(APP_ID));
++        service.sendWearAppMessage(APP_ID, PAYLOAD);
++        Assert.assertEquals(XiaomiRpkService.CMD_RPK_MESSAGE_TO_WATCH, single(sentCommands()).getSubtype());
++        Mockito.verify(support, Mockito.never()).sendCommand(Mockito.anyString(), Mockito.anyInt(), Mockito.anyInt());
++    }
++
++    @Test
++    public void unknownAppLaunchFetchesListThenLaunches() {
++        service.startWearApp(APP_ID);
++        Mockito.verify(support).sendCommand(Mockito.anyString(), Mockito.eq(XiaomiRpkService.COMMAND_TYPE),
++                Mockito.eq(XiaomiRpkService.CMD_RPK_LIST));
++        Assert.assertTrue(sentCommands().isEmpty());
++
+         service.handleCommand(rpkList(APP_ID));
+         final XiaomiProto.Command launch = single(sentCommands());
+         Assert.assertEquals(XiaomiRpkService.CMD_RPK_LAUNCH, launch.getSubtype());
+         Assert.assertEquals(APP_ID, launch.getRpk().getRpkLaunch().getApp().getId());
+         Assert.assertEquals(SHA, launch.getRpk().getRpkLaunch().getApp().getSha());
+-        Assert.assertEquals(APP_ID, launch.getRpk().getRpkLaunch().getWearPackage());
++        Assert.assertEquals(APP_ID, launch.getRpk().getRpkLaunch().getUri());
++    }
++
++    @Test
++    public void messagesAreSentInOrder() {
++        service.handleCommand(rpkList(APP_ID)); // known app
++
++        service.sendWearAppMessage(APP_ID, bytes("first"));
++        service.sendWearAppMessage(APP_ID, bytes("second"));
++
++        final List<XiaomiProto.Command> sent = sentCommands();
++        Assert.assertEquals(2, sent.size());
++        Assert.assertEquals("first", sent.get(0).getRpk().getRpkMessage().getPayload().toStringUtf8());
++        Assert.assertEquals("second", sent.get(1).getRpk().getRpkMessage().getPayload().toStringUtf8());
++    }
++
++    @Test
++    public void actionsWaitingForTheListRunInOrder() {
++        service.sendWearAppMessage(APP_ID, bytes("first"));
++        service.startWearApp(APP_ID);
++        service.sendWearAppMessage(APP_ID, bytes("second"));
++        service.handleCommand(rpkList(APP_ID));
+ 
+-        service.handleCommand(launched(APP_ID));
+         final List<XiaomiProto.Command> sent = sentCommands();
+         Assert.assertEquals(3, sent.size());
+-        Assert.assertEquals(XiaomiRpkService.CMD_RPK_MESSAGE, sent.get(1).getSubtype());
+-        Assert.assertArrayEquals(PAYLOAD, sent.get(1).getRpk().getRpkMessage().getPayload().toByteArray());
+-        Assert.assertEquals(XiaomiRpkService.CMD_RPK_SESSION_END, sent.get(2).getSubtype());
++        Assert.assertEquals("first", sent.get(0).getRpk().getRpkMessage().getPayload().toStringUtf8());
++        Assert.assertEquals(XiaomiRpkService.CMD_RPK_LAUNCH, sent.get(1).getSubtype());
++        Assert.assertEquals("second", sent.get(2).getRpk().getRpkMessage().getPayload().toStringUtf8());
+     }
+ 
+     @Test
+-    public void knownAppIsLaunchedWithoutFetchingTheList() {
++    public void knownAppIsStartedWithoutFetchingTheList() {
+         service.handleCommand(rpkList(APP_ID));
+-        service.sendWearAppMessage(APP_ID, PAYLOAD);
++        service.startWearApp(APP_ID);
+         Assert.assertEquals(XiaomiRpkService.CMD_RPK_LAUNCH, single(sentCommands()).getSubtype());
+         Mockito.verify(support, Mockito.never()).sendCommand(Mockito.anyString(), Mockito.anyInt(), Mockito.anyInt());
+     }
+ 
++    @Test
++    public void appMissingOnTheBandIsNotStarted() {
++        service.startWearApp(APP_ID);
++        service.handleCommand(rpkList("org.example.other"));
++        Assert.assertTrue(sentCommands().isEmpty());
++    }
++
+     @Test
+     public void appMissingOnTheBandIsDropped() {
+         service.sendWearAppMessage(APP_ID, PAYLOAD);
+@@ -80,14 +147,149 @@ public class XiaomiRpkMessageFlowTest {
+ 
+         // a later launch notification for it carries no message
+         service.handleCommand(launched(APP_ID));
+-        Assert.assertTrue(sentCommands().isEmpty());
++        Assert.assertTrue(sentCommands().stream().noneMatch(cmd -> cmd.getSubtype() == XiaomiRpkService.CMD_RPK_MESSAGE_TO_WATCH));
++    }
++
++    @Test
++    public void launchOnlySendsStatus() {
++        service.handleCommand(rpkList(APP_ID));
++        service.handleCommand(launched(APP_ID));
++        Assert.assertEquals(XiaomiRpkService.CMD_RPK_APP_STATUS, single(sentCommands()).getSubtype());
++    }
++
++    @Test
++    public void doubleListDoesNotResendMessages() {
++        service.sendWearAppMessage(APP_ID, PAYLOAD);
++        service.handleCommand(rpkList(APP_ID));
++        service.handleCommand(rpkList(APP_ID));
++        Assert.assertEquals(1, sentCommands().stream().filter(cmd -> cmd.getSubtype() == XiaomiRpkService.CMD_RPK_MESSAGE_TO_WATCH).count());
+     }
+ 
+     @Test
+-    public void launchWithoutPendingMessageSendsNothing() {
++    public void disconnectDropsQueuedMessages() {
++        service.sendWearAppMessage(APP_ID, PAYLOAD);
++        service.onDisconnect(); // drops queued messages
++        // even after an rpk list, no commands are sent (dropped)
+         service.handleCommand(rpkList(APP_ID));
++        Assert.assertTrue(sentCommands().isEmpty());
++    }
++
++    @Test
++    public void launchWhileNotAllowedSendsDisconnected() {
+         service.handleCommand(launched(APP_ID));
++        Assert.assertEquals(XiaomiRpkService.RPK_APP_STATUS_DISCONNECTED, sentStatus());
++    }
++
++    @Test
++    public void launchWithoutCompanionAppSendsUninstalled() {
++        allowWatchAppMessages();
++        service.handleCommand(launched(APP_ID));
++        Assert.assertEquals(XiaomiRpkService.RPK_APP_STATUS_UNINSTALLED, sentStatus());
++    }
++
++    @Test
++    public void launchWithCompanionAppSendsConnected() {
++        allowWatchAppMessages();
++        // the test app itself stands in for an installed companion app
++        service.handleCommand(launched(RuntimeEnvironment.getApplication().getPackageName()));
++        Assert.assertEquals(XiaomiRpkService.RPK_APP_STATUS_CONNECTED, sentStatus());
++    }
++
++    @Test
++    public void unknownAppStatusFetchesListThenSends() {
++        allowWatchAppMessages();
++        // companionApp instead of APP_ID because we want to test behaviour for an installed app.
++        final String companionApp = RuntimeEnvironment.getApplication().getPackageName();
++        service.setCompanionAppStatus(companionApp, false);
++        Mockito.verify(support).sendCommand(Mockito.anyString(), Mockito.eq(XiaomiRpkService.COMMAND_TYPE),
++                Mockito.eq(XiaomiRpkService.CMD_RPK_LIST));
++        Assert.assertTrue(sentCommands().isEmpty());
++
++        service.handleCommand(rpkList(companionApp));
++        final XiaomiProto.Command status = single(sentCommands());
++        Assert.assertEquals(XiaomiRpkService.CMD_RPK_APP_STATUS, status.getSubtype());
++        Assert.assertEquals(companionApp, status.getRpk().getRpkAppStatus().getApp().getId());
++        Assert.assertEquals(SHA, status.getRpk().getRpkAppStatus().getApp().getSha());
++        Assert.assertEquals(XiaomiRpkService.RPK_APP_STATUS_DISCONNECTED, status.getRpk().getRpkAppStatus().getStatus());
++    }
++
++    @Test
++    public void appMissingOnTheBandStatusIsKept() {
++        allowWatchAppMessages();
++        final String companionApp = RuntimeEnvironment.getApplication().getPackageName();
++        service.setCompanionAppStatus(companionApp, false);
++        service.handleCommand(rpkList("org.example.other"));
+         Assert.assertTrue(sentCommands().isEmpty());
++
++        // a later launch notification for it gets the kept status
++        service.handleCommand(launched(companionApp));
++        Assert.assertEquals(XiaomiRpkService.RPK_APP_STATUS_DISCONNECTED, sentStatus());
++    }
++
++    @Test
++    public void companionAppNotListeningIsSentAndRemembered() {
++        allowWatchAppMessages();
++        final String companionApp = RuntimeEnvironment.getApplication().getPackageName();
++        service.handleCommand(rpkList(companionApp));
++        service.setCompanionAppStatus(companionApp, false);
++        Assert.assertEquals(XiaomiRpkService.RPK_APP_STATUS_DISCONNECTED, sentStatus());
++
++        Mockito.clearInvocations(support);
++        service.handleCommand(launched(companionApp));
++        Assert.assertEquals(XiaomiRpkService.RPK_APP_STATUS_DISCONNECTED, sentStatus());
++    }
++
++    @Test
++    public void companionAppListeningAgainIsSentAndRemembered() {
++        allowWatchAppMessages();
++        final String companionApp = RuntimeEnvironment.getApplication().getPackageName();
++        service.handleCommand(rpkList(companionApp));
++        service.setCompanionAppStatus(companionApp, false);
++
++        Mockito.clearInvocations(support);
++        service.setCompanionAppStatus(companionApp, true);
++        Assert.assertEquals(XiaomiRpkService.RPK_APP_STATUS_CONNECTED, sentStatus());
++
++        Mockito.clearInvocations(support);
++        service.handleCommand(launched(companionApp));
++        Assert.assertEquals(XiaomiRpkService.RPK_APP_STATUS_CONNECTED, sentStatus());
++    }
++
++    @Test
++    public void messageFromWatchWhileNotAllowedIsDropped() {
++        service.handleCommand(messageFromWatch(APP_ID, "{\"t\":\"ping\"}"));
++        Assert.assertTrue(watchAppMessageBroadcasts().isEmpty());
++    }
++
++    @Test
++    public void messageFromWatchGoesToCompanionApp() {
++        allowWatchAppMessages();
++        service.handleCommand(messageFromWatch(APP_ID, "{\"t\":\"ping\"}"));
++        final List<Intent> broadcasts = watchAppMessageBroadcasts();
++        Assert.assertEquals(1, broadcasts.size());
++        final Intent intent = broadcasts.get(0);
++        Assert.assertEquals(APP_ID, intent.getPackage());
++        Assert.assertEquals(ADDRESS, intent.getStringExtra(IntentApiReceiver.EXTRA_DEVICE));
++        Assert.assertEquals(APP_ID, intent.getStringExtra(XiaomiRpkService.EXTRA_APP_ID));
++        Assert.assertEquals("{\"t\":\"ping\"}", intent.getStringExtra(XiaomiRpkService.EXTRA_PAYLOAD));
++    }
++
++    private static List<Intent> watchAppMessageBroadcasts() {
++        return shadowOf(RuntimeEnvironment.getApplication()).getBroadcastIntents().stream()
++                .filter(intent -> XiaomiRpkService.ACTION_WATCH_APP_MESSAGE.equals(intent.getAction()))
++                .collect(Collectors.toList());
++    }
++
++    private static void allowWatchAppMessages() {
++        GBApplication.getDeviceSpecificSharedPrefs(ADDRESS).edit()
++                .putBoolean(IntentApiReceiver.THIRD_PARTY_APPS_WATCH_APP_MESSAGES, true)
++                .commit();
++    }
++
++    private int sentStatus() {
++        final XiaomiProto.Command cmd = single(sentCommands());
++        Assert.assertEquals(XiaomiRpkService.CMD_RPK_APP_STATUS, cmd.getSubtype());
++        return cmd.getRpk().getRpkAppStatus().getStatus();
+     }
+ 
+     private List<XiaomiProto.Command> sentCommands() {
+@@ -110,6 +312,16 @@ public class XiaomiRpkMessageFlowTest {
+                 .build();
+     }
+ 
++    private static XiaomiProto.Command messageFromWatch(final String id, final String payload) {
++        return XiaomiProto.Command.newBuilder()
++                .setType(XiaomiRpkService.COMMAND_TYPE)
++                .setSubtype(XiaomiRpkService.CMD_RPK_MESSAGE_FROM_WATCH)
++                .setRpk(Rpk.newBuilder().setRpkMessage(RpkMessage.newBuilder()
++                        .setApp(XiaomiRpkService.rpkRef(id, SHA))
++                        .setPayload(ByteString.copyFromUtf8(payload))))
++                .build();
++    }
++
+     private static XiaomiProto.Command launched(final String id) {
+         return XiaomiProto.Command.newBuilder()
+                 .setType(XiaomiRpkService.COMMAND_TYPE)
+@@ -117,4 +329,8 @@ public class XiaomiRpkMessageFlowTest {
+                 .setRpk(Rpk.newBuilder().setRpkDel(XiaomiRpkService.rpkRef(id, SHA)))
+                 .build();
+     }
++
++    private static byte[] bytes(final String text) {
++        return text.getBytes(StandardCharsets.UTF_8);
++    }
+ }
+diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkServiceTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkServiceTest.java
+index d84f3c51e..459542842 100644
+--- a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkServiceTest.java
++++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkServiceTest.java
+@@ -4,19 +4,11 @@ import com.google.protobuf.ByteString;
+ 
+ import org.junit.Assert;
+ import org.junit.Test;
+-import org.mockito.ArgumentCaptor;
+-import org.mockito.Mockito;
+ 
+ import java.nio.charset.StandardCharsets;
+-import java.util.Collections;
+-import java.util.List;
+-import java.util.stream.Collectors;
+ 
+-import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.Rpk;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkInfoList;
+-import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkList;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.XiaomiProto;
+-import nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.XiaomiSupport;
+ import nodomain.freeyourgadget.gadgetbridge.util.GB;
+ 
+ /**
+@@ -30,7 +22,10 @@ public class XiaomiRpkServiceTest {
+ 
+     private static final String CAPTURED_LAUNCH = "08141004b2015c325a0a370a1f636f6d2e7468617467757973736572766963652e6875616d695f78647269701214515e6fbbaae846a3945ffb938f3694ee0b8d2639121f636f6d2e6170706c69636174696f6e2e77617463682e776174636864726970";
+     private static final String CAPTURED_LAUNCHED = "08141006b201392a370a1f636f6d2e7468617467757973736572766963652e6875616d695f78647269701214515e6fbbaae846a3945ffb938f3694ee0b8d2639";
+-    private static final String CAPTURED_SESSION_END = "08141007b2013d423b0a370a1f636f6d2e7468617467757973736572766963652e6875616d695f78647269701214515e6fbbaae846a3945ffb938f3694ee0b8d26391001";
++    private static final String CAPTURED_APP_STATUS_CONNECTED = "08141007b2013d423b0a370a1f636f6d2e7468617467757973736572766963652e6875616d695f78647269701214515e6fbbaae846a3945ffb938f3694ee0b8d26391001";
++
++    // Sent by a test wear app (eu.pabl.interconnect) on a Xiaomi Smart Band 9 calling interconnect send()
++    private static final String CAPTURED_MESSAGE_FROM_WATCH = "08141009b201574a550a2c0a1465752e7061626c2e696e746572636f6e6e6563741214383e40c4a180876d76b830b9e358bda92322c48712257b2274223a2270696e67222c226e223a342c227473223a313739333230353935363731357d";
+ 
+     private final RpkInfoList app = XiaomiRpkService.rpkRef(APP_ID, SHA);
+ 
+@@ -40,8 +35,8 @@ public class XiaomiRpkServiceTest {
+     }
+ 
+     @Test
+-    public void sessionEndMatchesCapture() {
+-        assertBytes(CAPTURED_SESSION_END, XiaomiRpkService.buildSessionEndCommand(app));
++    public void appStatusMatchesCapture() {
++        assertBytes(CAPTURED_APP_STATUS_CONNECTED, XiaomiRpkService.buildAppStatusCommand(app, XiaomiRpkService.RPK_APP_STATUS_CONNECTED));
+     }
+ 
+     @Test
+@@ -52,79 +47,25 @@ public class XiaomiRpkServiceTest {
+         Assert.assertEquals(SHA, cmd.getRpk().getRpkDel().getSha());
+     }
+ 
++    @Test
++    public void messageFromWatchParses() throws Exception {
++        final XiaomiProto.Command cmd = XiaomiProto.Command.parseFrom(GB.hexStringToByteArray(CAPTURED_MESSAGE_FROM_WATCH));
++        Assert.assertEquals(XiaomiRpkService.CMD_RPK_MESSAGE_FROM_WATCH, cmd.getSubtype());
++        Assert.assertEquals("eu.pabl.interconnect", cmd.getRpk().getRpkMessage().getApp().getId());
++        Assert.assertEquals("{\"t\":\"ping\",\"n\":4,\"ts\":1793205956715}", cmd.getRpk().getRpkMessage().getPayload().toStringUtf8());
++    }
++
+     @Test
+     public void messageCarriesPayload() throws Exception {
+         final byte[] payload = "{\"bg\":{\"val\":\"153\"}}".getBytes(StandardCharsets.UTF_8);
+         final XiaomiProto.Command cmd = XiaomiProto.Command.parseFrom(
+                 XiaomiRpkService.buildMessageCommand(app, payload).toByteArray());
+         Assert.assertEquals(XiaomiRpkService.COMMAND_TYPE, cmd.getType());
+-        Assert.assertEquals(XiaomiRpkService.CMD_RPK_MESSAGE, cmd.getSubtype());
++        Assert.assertEquals(XiaomiRpkService.CMD_RPK_MESSAGE_TO_WATCH, cmd.getSubtype());
+         Assert.assertEquals(app, cmd.getRpk().getRpkMessage().getApp());
+         Assert.assertArrayEquals(payload, cmd.getRpk().getRpkMessage().getPayload().toByteArray());
+     }
+ 
+-    @Test
+-    public void messagesBeforeLaunchAreSentInOneSession() throws Exception {
+-        final XiaomiSupport support = mockSupport();
+-        final XiaomiRpkService service = serviceWithInstalledApp(support);
+-
+-        service.sendWearAppMessage(APP_ID, bytes("first"));
+-        service.sendWearAppMessage(APP_ID, bytes("second"));
+-        service.handleCommand(XiaomiProto.Command.parseFrom(GB.hexStringToByteArray(CAPTURED_LAUNCHED)));
+-        // a launch answered after the queue was sent has nothing left to send
+-        service.handleCommand(XiaomiProto.Command.parseFrom(GB.hexStringToByteArray(CAPTURED_LAUNCHED)));
+-
+-        final List<XiaomiProto.Command> afterLaunches = sentCommands(support).stream()
+-                .filter(cmd -> cmd.getSubtype() != XiaomiRpkService.CMD_RPK_LAUNCH)
+-                .collect(Collectors.toList());
+-        Assert.assertEquals(3, afterLaunches.size());
+-        Assert.assertEquals("first", afterLaunches.get(0).getRpk().getRpkMessage().getPayload().toStringUtf8());
+-        Assert.assertEquals("second", afterLaunches.get(1).getRpk().getRpkMessage().getPayload().toStringUtf8());
+-        Assert.assertEquals(XiaomiRpkService.CMD_RPK_SESSION_END, afterLaunches.get(2).getSubtype());
+-    }
+-
+-    @Test
+-    public void disconnectDropsQueuedMessages() throws Exception {
+-        final XiaomiSupport support = mockSupport();
+-        final XiaomiRpkService service = serviceWithInstalledApp(support);
+-
+-        service.sendWearAppMessage(APP_ID, bytes("stale"));
+-        service.onDisconnect();
+-        service.handleCommand(XiaomiProto.Command.parseFrom(GB.hexStringToByteArray(CAPTURED_LAUNCHED)));
+-
+-        Assert.assertTrue(sentCommands(support).stream()
+-                .noneMatch(cmd -> cmd.getSubtype() == XiaomiRpkService.CMD_RPK_MESSAGE));
+-    }
+-
+-    private static XiaomiSupport mockSupport() {
+-        final XiaomiSupport support = Mockito.mock(XiaomiSupport.class);
+-        final XiaomiWatchfaceService watchfaces = Mockito.mock(XiaomiWatchfaceService.class);
+-        Mockito.doReturn(Collections.emptyList()).when(watchfaces).getInstalledFacesCache();
+-        Mockito.when(support.getWatchfaceService()).thenReturn(watchfaces);
+-        return support;
+-    }
+-
+-    private static XiaomiRpkService serviceWithInstalledApp(final XiaomiSupport support) {
+-        final XiaomiRpkService service = new XiaomiRpkService(support);
+-        service.handleCommand(XiaomiProto.Command.newBuilder()
+-                .setType(XiaomiRpkService.COMMAND_TYPE)
+-                .setSubtype(XiaomiRpkService.CMD_RPK_LIST)
+-                .setRpk(Rpk.newBuilder().setRpkList(RpkList.newBuilder()
+-                        .addRpkInfo(RpkInfoList.newBuilder().setId(APP_ID).setSha(SHA).setName("CGM"))))
+-                .build());
+-        return service;
+-    }
+-
+-    private static List<XiaomiProto.Command> sentCommands(final XiaomiSupport support) {
+-        final ArgumentCaptor<XiaomiProto.Command> sent = ArgumentCaptor.forClass(XiaomiProto.Command.class);
+-        Mockito.verify(support, Mockito.atLeastOnce()).sendCommand(Mockito.anyString(), sent.capture());
+-        return sent.getAllValues();
+-    }
+-
+-    private static byte[] bytes(final String text) {
+-        return text.getBytes(StandardCharsets.UTF_8);
+-    }
+-
+     private static void assertBytes(final String expectedHex, final XiaomiProto.Command cmd) {
+         Assert.assertEquals(expectedHex, GB.hexdump(cmd.toByteArray()).toLowerCase());
+     }

@@ -1,0 +1,41 @@
+master d4ec5c970a0f1e335ff4f4ce307577e55742f8c7 2026-12-28T14:28:52+01:00 Yawell: Fix wrong entryValues for wear location setting
+pr     b3cb625dab178d07a29cdb9d4297573deb76fcbf 2026-11-09T14:02:06+01:00 Xiaomi: rename rpkLaunch wearPackage to uri
+base   19842089a8f42016f2f278c8ae586c559779cfc0 2026-11-02T11:49:53+01:00 Xiaomi: allow watch app messages per device
+--- commits
+b3cb625da pblop Xiaomi: rename rpkLaunch wearPackage to uri
+5f7c99a61 pblop Xiaomi: send messages without launching the receiving wear app
+051d6989e pblop Xiaomi: allow companion apps to launch watch apps
+03ac45bf5 pblop Xiaomi: allow companion apps to set their app status for watch apps
+fb8222b1b pblop Xiaomi: reword watch messages preference text to be bidirectional
+101486443 pblop Xiaomi: forward watch app messages to companion app
+eea24272b pblop Xiaomi: change rpkLaunch comment
+3d2cc942e pblop Xiaomi: rename rpk message command to message to watch
+19e217139 pblop Xiaomi: send watch app status
+eb358f81d pblop Xiaomi: rename rpk session end to app status
+--- files
+ .../main/proto/xiaomi/wear_thirdparty_app.proto    |  17 +-
+ .../gadgetbridge/devices/EventHandler.java         |  13 ++
+ .../externalevents/IntentApiReceiver.java          |  68 +++++-
+ .../gadgetbridge/impl/GBDeviceService.java         |  15 ++
+ .../gadgetbridge/model/DeviceService.java          |   3 +
+ .../service/AbstractDeviceSupport.java             |  10 +
+ .../gadgetbridge/service/DeviceActionHandler.java  |  18 ++
+ .../gadgetbridge/service/ServiceDeviceSupport.java |  16 ++
+ .../service/devices/xiaomi/XiaomiSupport.java      |  10 +
+ .../devices/xiaomi/services/XiaomiRpkService.java  | 203 ++++++++++++-----
+ app/src/main/res/values/strings.xml                |   4 +-
+ .../externalevents/IntentApiReceiverTest.java      |  88 ++++++++
+ .../xiaomi/services/XiaomiRpkMessageFlowTest.java  | 240 +++++++++++++++++++--
+ .../xiaomi/services/XiaomiRpkServiceTest.java      |  89 ++------
+ 14 files changed, 637 insertions(+), 157 deletions(-)
+--- merges cleanly into master?
+100644 e2da719be624696768b692b918b882354c9a37e7 1	app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/AbstractDeviceSupport.java
+100644 a4ebe82dfcf71c1069f863ab8caffd265cdd87e2 3	app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/AbstractDeviceSupport.java
+
+Auto-merging app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiver.java
+Auto-merging app/src/main/java/nodomain/freeyourgadget/gadgetbridge/impl/GBDeviceService.java
+CONFLICT (modify/delete): app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/AbstractDeviceSupport.java deleted in origin/master and modified in pr.  Version pr of app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/AbstractDeviceSupport.java left in tree.
+Auto-merging app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/XiaomiSupport.java
+Auto-merging app/src/main/res/values/strings.xml
+Auto-merging app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java
+exit 1
