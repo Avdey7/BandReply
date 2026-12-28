@@ -154,7 +154,7 @@ export default {
     } else if (m.t === 'new' && m.item && m.item.id && m.item.who && m.item.text) {
       this.items = [m.item].concat(this.items.filter(x => x.id !== m.item.id)).slice(0, 6)
       this.refresh()
-      this.buzz('short')
+      // Без вибрации: о сообщении уже сообщило само уведомление браслета.
     } else if (m.t === 'none') {
       this.linked = false
       this.refresh()
