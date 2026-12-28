@@ -1,0 +1,54 @@
+name: Gadgetbridge with two-way messages
+# Builds Gadgetbridge (AGPL-3.0) from its own source with pull request 7250, unmodified:
+# https://codeberg.org/Freeyourgadget/Gadgetbridge/pulls/7250
+# Nothing from Gadgetbridge is stored here. The release notes name the exact commit.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/gadgetbridge.yml]
+permissions:
+  contents: write
+concurrency:
+  group: gadgetbridge
+env:
+  COMMIT: b3cb625dab178d07a29cdb9d4297573deb76fcbf
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      KEYSTORE_B64: ${{ secrets.BANDREPLY_KEYSTORE_B64 }}
+      STORE_PASSWORD: ${{ secrets.BANDREPLY_STORE_PASSWORD }}
+    steps:
+      - name: Source
+        run: |
+          git clone -q --filter=blob:none https://codeberg.org/Freeyourgadget/Gadgetbridge.git gb
+          cd gb && git fetch -q origin pull/7250/head && git checkout -q "$COMMIT" && git submodule update -q --init
+          git log -1 --format='%H %cI %s'
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - name: Build
+        working-directory: gb
+        run: |
+          ARGS=()
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/key.p12"
+            PW=$(printf '%s' "$STORE_PASSWORD" | tr -d '[:space:]')
+            echo "::add-mask::$PW"
+            ARGS=(-Dnightly_store_file="$RUNNER_TEMP/key.p12" -Dnightly_store_password="$PW" -Dnightly_key_alias=bandreply -Dnightly_key_password="$PW")
+          fi
+          ./gradlew assembleMainlineNightly --no-daemon --stacktrace "${ARGS[@]}" > build.log 2>&1 || { tail -80 build.log; exit 1; }
+          tail -5 build.log
+          rm -f "$RUNNER_TEMP/key.p12"
+          mkdir ../dist && find app/build/outputs/apk -name '*.apk' -exec cp {} ../dist/gadgetbridge-bandreply.apk \;
+          ls -l ../dist
+          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs ../dist/gadgetbridge-bandreply.apk | grep 'SHA-256 digest' | head -1
+          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/aapt2" dump badging ../dist/gadgetbridge-bandreply.apk | grep -E '^package|targetSdk'
+      - name: Release
+        if: env.KEYSTORE_B64 != ''
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release delete gadgetbridge -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create gadgetbridge dist/gadgetbridge-bandreply.apk -R "$GITHUB_REPOSITORY" --title "Gadgetbridge with two-way messages" \
+            --notes "Unofficial build of Gadgetbridge (AGPL-3.0), commit $COMMIT of pull request 7250, with no changes. Source: https://codeberg.org/Freeyourgadget/Gadgetbridge/pulls/7250. SHA-256: $(sha256sum dist/*.apk | cut -d' ' -f1)"
