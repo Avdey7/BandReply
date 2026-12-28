@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Fake bridge">
+        <receiver android:name="fake.Log" android:exported="true">
+            <intent-filter>
+                <action android:name="nodomain.freeyourgadget.gadgetbridge.command.SEND_WATCH_APP_MESSAGE" />
+                <action android:name="nodomain.freeyourgadget.gadgetbridge.command.LAUNCH_WATCH_APP" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

@@ -1,0 +1,8 @@
+// Stands in for Gadgetbridge in the emulator test: writes what the app sends to the log. Never released.
+plugins { id 'com.android.application' }
+android {
+    namespace 'fake'
+    compileSdk 35
+    defaultConfig { applicationId 'nodomain.freeyourgadget.gadgetbridge'; minSdk 31; targetSdk 35 }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
