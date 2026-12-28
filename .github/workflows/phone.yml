@@ -34,6 +34,10 @@ jobs:
           T=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$T/aapt2" dump permissions ../bandreply.apk
           "$T/apksigner" verify --print-certs ../bandreply.apk | grep 'SHA-256 digest'
+          # Public fingerprint of the signing key: a build signed with anything else could not update an installed app.
+          if [ -n "$KEYSTORE_B64" ]; then
+            "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs ../bandreply.apk | grep -q 0542f919aab72b0288805c7394c323cb773ece28543f3c62bbe7a5457d052d59 || { echo "::error::Not signed with the BandReply key. Check the two repository secrets."; exit 1; }
+          fi
       - name: Release
         if: env.KEYSTORE_B64 != ''
         env: { GH_TOKEN: '${{ github.token }}' }

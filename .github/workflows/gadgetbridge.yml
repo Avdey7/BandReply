@@ -45,6 +45,10 @@ jobs:
           ls -l ../dist
           "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs ../dist/gadgetbridge-bandreply.apk | grep 'SHA-256 digest' | head -1
           "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/aapt2" dump badging ../dist/gadgetbridge-bandreply.apk | grep -E '^package|targetSdk'
+          # Public fingerprint of the signing key: a build signed with anything else could not update an installed app.
+          if [ -n "$KEYSTORE_B64" ]; then
+            "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs ../dist/gadgetbridge-bandreply.apk | grep -q 0542f919aab72b0288805c7394c323cb773ece28543f3c62bbe7a5457d052d59 || { echo "::error::Not signed with the BandReply key. Check the two repository secrets."; exit 1; }
+          fi
       - name: Release
         if: env.KEYSTORE_B64 != ''
         env: { GH_TOKEN: '${{ github.token }}' }
