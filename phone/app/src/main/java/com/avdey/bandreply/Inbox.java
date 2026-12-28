@@ -23,7 +23,7 @@ import java.util.List;
 /** Keeps the latest messages that can be answered, in memory only. */
 public final class Inbox extends NotificationListenerService {
     static final int MAX = 6, TEXT = 240, NAME = 30;
-    private static final long DAY = 24 * 60 * 60 * 1000L, OPEN = 5 * 60 * 1000L;
+    private static final long DAY = 24 * 60 * 60 * 1000L, OPEN = 5 * 60 * 1000L, FRESH = 20 * 1000L;
 
     /** [id] is random and only ever sent to the band, so knowing it proves that a reply comes from there. */
     private static final class Item { String id, key, who, text; long at; Notification.Action reply; }
@@ -34,6 +34,10 @@ public final class Inbox extends NotificationListenerService {
     private static final SecureRandom RANDOM = new SecureRandom();
     /** When the band app last spoke: new messages are pushed only while it is likely open. */
     static volatile long bandAt;
+    /** The message the band app should show as soon as it asks for the list, and whether to start with typing. */
+    private static String openId;
+    private static boolean openWrite;
+    private static long openAt;
 
     static boolean running() { return live != null; }
     static void wake(Context c) { requestRebind(new ComponentName(c, Inbox.class)); }
@@ -41,21 +45,47 @@ public final class Inbox extends NotificationListenerService {
     @Override public void onListenerConnected() {
         live = this;
         StatusBarNotification[] now = getActiveNotifications();
-        if (now != null) for (StatusBarNotification s : now) take(s);
+        if (now != null) for (StatusBarNotification s : now) take(s, false);
     }
     @Override public void onListenerDisconnected() { live = null; }
     @Override public void onDestroy() { live = null; super.onDestroy(); }
 
     @Override public void onNotificationPosted(StatusBarNotification s) {
-        Item i = take(s);
-        if (i == null || System.currentTimeMillis() - bandAt > OPEN) return;
+        Item i = take(s, false);
+        if (i == null) return;
+        long quiet = System.currentTimeMillis() - bandAt;
+        // The optional mode that opens each new message on the band. Never while the app is in use there.
+        if (quiet > 60_000 && Bridge.prefs(this).getBoolean("auto", false) && System.currentTimeMillis() - i.at < 60_000) { show(this, i.id, false); return; }
+        if (quiet > OPEN) return;
         try { Bridge.send(this, new JSONObject().put("t", "new").put("item", json(i))); } catch (JSONException e) { /* cannot happen with these types */ }
     }
 
-    private Item take(StatusBarNotification s) {
+    private static void show(Context c, String id, boolean write) {
+        synchronized (ITEMS) { openId = id; openWrite = write; openAt = System.currentTimeMillis(); }
+        Bridge.launch(c);
+    }
+
+    /** The button of a notification was pressed on the band. True if that notification can be answered from there. */
+    static boolean open(Context c, String key) {
+        Inbox me = live;
+        if (me != null) {
+            // The button was pressed for this very notification, so it counts even if messengers are off in the settings.
+            StatusBarNotification[] one = me.getActiveNotifications(new String[] {key});
+            if (one != null) for (StatusBarNotification s : one) me.take(s, true);
+        }
+        String id = null;
+        synchronized (ITEMS) { for (Item i : ITEMS) if (i.key.equals(key)) id = i.id; }
+        if (id == null) return false;
+        show(c, id, true);
+        // If the app was already open on the band it will not ask again, so tell it.
+        if (System.currentTimeMillis() - bandAt < OPEN) try { Bridge.send(c, list()); } catch (JSONException e) { /* cannot happen with these types */ }
+        return true;
+    }
+
+    private Item take(StatusBarNotification s, boolean any) {
         Notification n = s.getNotification();
         if (n == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0 || s.getPackageName().equals(getPackageName())) return null;
-        if (!s.getPackageName().equals(Telephony.Sms.getDefaultSmsPackage(this)) && !Bridge.prefs(this).getBoolean("all", false)) return null;
+        if (!any && !s.getPackageName().equals(Telephony.Sms.getDefaultSmsPackage(this)) && !Bridge.prefs(this).getBoolean("all", false)) return null;
         Notification.Action reply = replyOf(n);
         if (reply == null) return null;
 
@@ -116,7 +146,11 @@ public final class Inbox extends NotificationListenerService {
             ITEMS.sort((x, y) -> Long.compare(y.at, x.at));
             for (Item i : ITEMS) a.put(json(i));
         }
-        return new JSONObject().put("t", "list").put("on", running()).put("items", a);
+        JSONObject l = new JSONObject().put("t", "list").put("on", running()).put("items", a);
+        synchronized (ITEMS) {
+            if (openId != null && System.currentTimeMillis() - openAt < FRESH) l.put("open", openId).put("write", openWrite);
+        }
+        return l;
     }
 
     /** Types the text into the message's own Reply button. Returns null, or the reason it did not work. */

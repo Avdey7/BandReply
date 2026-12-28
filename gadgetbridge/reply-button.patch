@@ -1,0 +1,51 @@
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java
+index ce2d7d9..2dd9b02 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java
+@@ -141,7 +141,9 @@ public class XiaomiNotificationService extends AbstractXiaomiService implements
+                 LOG.debug("Open on phone {}", cmd.getNotification().getOpenOnPhone().getId());
+                 deviceEvtNotificationControl.handle = cmd.getNotification().getOpenOnPhone().getId();
+                 deviceEvtNotificationControl.event = GBDeviceEventNotificationControl.Event.OPEN;
+-                getSupport().evaluateGBDeviceEvent(deviceEvtNotificationControl);
++                if (!offerToBandReply(deviceEvtNotificationControl)) {
++                    getSupport().evaluateGBDeviceEvent(deviceEvtNotificationControl);
++                }
+                 return;
+             case CMD_CANNED_MESSAGES_GET:
+                 handleCannedMessages(cmd.getNotification().getCannedMessages());
+@@ -160,6 +162,35 @@ public class XiaomiNotificationService extends AbstractXiaomiService implements
+         LOG.warn("Unhandled notification command {}", cmd.getSubtype());
+     }
+ 
++    /**
++     * BandReply: the "open on phone" button of a notification opens the reply app on the band instead,
++     * if the BandReply phone app can answer that notification. Otherwise it opens on the phone as usual.
++     *
++     * @return false if BandReply was not asked, so the caller has to handle the event
++     */
++    private boolean offerToBandReply(final GBDeviceEventNotificationControl event) {
++        final String key = mNotificationKey.lookup((int) event.handle);
++        if (key == null
++                || !nodomain.freeyourgadget.gadgetbridge.util.AndroidUtils.isPackageInstalled("com.avdey.bandreply")
++                || !getDevicePrefs().getBoolean(nodomain.freeyourgadget.gadgetbridge.externalevents.IntentApiReceiver.THIRD_PARTY_APPS_WATCH_APP_MESSAGES, false)) {
++            return false;
++        }
++        final android.content.Intent intent = new android.content.Intent("com.avdey.bandreply.OPEN_NOTIFICATION")
++                .setPackage("com.avdey.bandreply")
++                .addFlags(android.content.Intent.FLAG_RECEIVER_FOREGROUND)
++                .putExtra("device", getSupport().getDevice().getAddress())
++                .putExtra("key", key);
++        getSupport().getContext().sendOrderedBroadcast(intent, null, new android.content.BroadcastReceiver() {
++            @Override
++            public void onReceive(final android.content.Context context, final android.content.Intent result) {
++                if (getResultCode() != android.app.Activity.RESULT_OK) {
++                    getSupport().evaluateGBDeviceEvent(event);
++                }
++            }
++        }, null, android.app.Activity.RESULT_CANCELED, null, null);
++        return true;
++    }
++
+     @Override
+     public boolean onSendConfiguration(final String config, final Prefs prefs) {
+         switch (config) {

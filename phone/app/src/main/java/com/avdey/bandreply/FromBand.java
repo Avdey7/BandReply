@@ -1,5 +1,6 @@
 package com.avdey.bandreply;
 
+import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -16,7 +17,10 @@ import org.json.JSONObject;
 public final class FromBand extends BroadcastReceiver {
     private static final int LONGEST = 600;
 
+    static final String OPEN = "com.avdey.bandreply.OPEN_NOTIFICATION";
+
     @Override public void onReceive(Context c, Intent in) {
+        if (OPEN.equals(in.getAction())) { button(c, in); return; }
         String payload = in.getStringExtra("payload");
         if (payload == null || payload.length() > 8000 || !c.getPackageName().equals(in.getStringExtra("appId"))) return;
         try {
@@ -46,6 +50,20 @@ public final class FromBand extends BroadcastReceiver {
         } catch (JSONException e) {
             Bridge.note(c, "Непонятное сообщение с браслета");
         }
+    }
+
+    /** Gadgetbridge asks whether we take the notification. Without RESULT_OK it opens on the phone as usual. */
+    private void button(Context c, Intent in) {
+        String key = in.getStringExtra("key");
+        if (key == null) return;
+        Bridge.remember(c, in.getStringExtra("device"));
+        if (Inbox.running()) { if (Inbox.open(c, key)) setResultCode(Activity.RESULT_OK); return; }
+        Inbox.wake(c);
+        PendingResult hold = goAsync();
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (Inbox.open(c, key)) hold.setResultCode(Activity.RESULT_OK);
+            hold.finish();
+        }, 2500);
     }
 
     private static void list(Context c) {

@@ -59,7 +59,7 @@ const place = (list, size, w) => list.map(k => ({
 const AREAS = [['lang', 8, 403, 49, 51], ['mode', 57, 403, 49, 51], ['mark', 106, 403, 49, 51], ['del', 155, 403, 49, 51], ['send', 40, 455, 132, 50]]
 
 export default {
-  private: { view: 'list', head: '0.9.0', cards: [], hint: 'Связываюсь с телефоном…', full: '', fullY: 0, fullH: 40, pill: 'Клавиатура', sendText: 'Готово', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
+  private: { view: 'list', head: '0.10.0', cards: [], hint: 'Связываюсь с телефоном…', full: '', fullY: 0, fullH: 40, pill: 'Клавиатура', sendText: 'Готово', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
 
   onInit() {
     this.words = []
@@ -86,6 +86,7 @@ export default {
     this.retry = null
     this.touch = null
     this.wait = []
+    this.jumped = ''
     this.dead = false
     this.own = { ru: {}, en: {} }
     this.showKeys()
@@ -116,6 +117,7 @@ export default {
       this.items = (Array.isArray(m.items) ? m.items : []).filter(x => x && x.id && x.who && x.text)
       this.hint = m.on === false ? 'Включи в телефоне доступ BandReply к уведомлениям' : this.items.length ? '' : 'Новых сообщений нет'
       if (this.view === 'list') { this.first = 0; this.head = 'Сообщения'; this.showList() }
+      if (m.open) this.jump(String(m.open), m.write === true)
     } else if (m.t === 'new' && m.item && m.item.id && m.item.who && m.item.text) {
       this.items = [m.item].concat(this.items.filter(x => x.id !== m.item.id)).slice(0, 6)
       this.hint = ''
@@ -130,6 +132,19 @@ export default {
       else if (m.t === 'no') this.notSent(m.why === 'old' || m.why === 'closed' ? 'Уже закрыто' : 'Не ушло', true)
       else if (m.t === 'late') this.notSent('Нет ответа', false)
     }
+  },
+  // Пришли из уведомления. Нажал кнопку: сразу клавиатура. Открылось само: чтение, и только если человек ничем не занят.
+  jump(id, write) {
+    const item = this.items.filter(x => x.id === id)[0]
+    if (!item || id === this.jumped || this.sending) return
+    if (write ? this.view === 'kb' && this.to && this.to.id === id : this.view !== 'list') return
+    this.jumped = id // телефон повторяет просьбу, пока она свежая: выполняем один раз
+    setTimeout(() => { if (this.jumped === id) this.jumped = '' }, 20000)
+    if (!write) { this.read(item); return }
+    if (this.view === 'kb') this.back()
+    this.path = null
+    this.drag = null
+    this.write(item)
   },
   sent() {
     this.sending = null

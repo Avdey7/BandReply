@@ -74,6 +74,10 @@ pg.onStart(ev(100,100));L.on({t:'new',item:it('z','Новый','!')});pg.onEnd({
 pg.lastKb=0;mv(20,200,150,205);ok(back,1)
 // нет связи, пустой список, нет доступа
 pg=list();L.on({t:'none'});ok(pg.head,'Нет связи');L.out.length=0;tap(100,250);ok(L.out[0],'hi');L.on({t:'list',on:false,items:[]});if(!/доступ/.test(pg.hint))throw Error(pg.hint);L.on({t:'list',on:true,items:[]});ok(pg.hint,'Новых сообщений нет');L.on({t:'list',items:[{},null,{id:'q'}]});ok(pg.cards.length,0)
+// из уведомления: кнопка ведёт сразу к клавиатуре и один раз, самооткрытие не мешает писать
+pg=list();L.on({t:'list',on:true,items:six,open:'b',write:true});ok(pg.view,'kb');ok(pg.name,'Иван Петров');mv(40,430,150,435);ok(pg.view,'list');L.on({t:'list',on:true,items:six,open:'b',write:true});ok(pg.view,'list')
+L.on({t:'list',on:true,items:six,open:'a',write:false});ok(pg.view,'read');ok(pg.head,'Мама');tap(100,200);sw('дома');L.on({t:'list',on:true,items:six,open:'c',write:false});ok(pg.name,'Мама');ok(pg.text(),'Дома')
+L.on({t:'list',on:true,items:six,open:'d',write:true});ok(pg.name,'D');ok(pg.words.length,0);mv(40,430,150,435);tap(100,100);tap(100,200);ok(pg.text(),'Дома');L.on({t:'list',on:true,items:six,open:'нет',write:true});ok(pg.view,'kb')
 S.draft=''
 }
 pg=open()

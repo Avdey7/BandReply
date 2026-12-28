@@ -14,7 +14,7 @@ import java.util.Date;
 /** The way to the band: Gadgetbridge's intent API. */
 final class Bridge {
     static final String[] GADGETBRIDGE = {"nodomain.freeyourgadget.gadgetbridge.nightly", "nodomain.freeyourgadget.gadgetbridge"};
-    private static final String SEND = "nodomain.freeyourgadget.gadgetbridge.command.SEND_WATCH_APP_MESSAGE";
+    private static final String COMMAND = "nodomain.freeyourgadget.gadgetbridge.command.";
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("bandreply", Context.MODE_PRIVATE); }
 
@@ -31,10 +31,14 @@ final class Bridge {
             prefs(c).edit().putString("device", device).putLong("seen", System.currentTimeMillis()).apply();
     }
 
-    static boolean send(Context c, JSONObject message) {
+    static boolean send(Context c, JSONObject message) { return command(c, "SEND_WATCH_APP_MESSAGE", message.toString()); }
+    static boolean launch(Context c) { return command(c, "LAUNCH_WATCH_APP", null); }
+
+    private static boolean command(Context c, String name, String payload) {
         String pkg = gadgetbridge(c), device = prefs(c).getString("device", null);
         if (pkg == null || device == null) return false;
-        c.sendBroadcast(new Intent(SEND).setPackage(pkg).putExtra("device", device).putExtra("appId", c.getPackageName()).putExtra("payload", message.toString()));
+        Intent i = new Intent(COMMAND + name).setPackage(pkg).putExtra("device", device).putExtra("appId", c.getPackageName());
+        c.sendBroadcast(payload == null ? i : i.putExtra("payload", payload));
         return true;
     }
 

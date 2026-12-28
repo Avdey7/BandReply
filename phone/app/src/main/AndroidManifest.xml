@@ -24,7 +24,10 @@
         </service>
         <!-- Any app could send this broadcast, so nothing in it is trusted: see FromBand. -->
         <receiver android:name=".FromBand" android:exported="true">
-            <intent-filter><action android:name="nodomain.freeyourgadget.gadgetbridge.action.WATCH_APP_MESSAGE" /></intent-filter>
+            <intent-filter>
+                <action android:name="nodomain.freeyourgadget.gadgetbridge.action.WATCH_APP_MESSAGE" />
+                <action android:name="com.avdey.bandreply.OPEN_NOTIFICATION" />
+            </intent-filter>
         </receiver>
     </application>
 </manifest>

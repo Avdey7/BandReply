@@ -1,12 +1,12 @@
 name: Gadgetbridge with two-way messages
-# Builds Gadgetbridge (AGPL-3.0) from its own source with pull request 7250, unmodified:
+# Builds Gadgetbridge (AGPL-3.0) from its own source with pull request 7250 and gadgetbridge/reply-button.patch:
 # https://codeberg.org/Freeyourgadget/Gadgetbridge/pulls/7250
-# Nothing from Gadgetbridge is stored here. The release notes name the exact commit.
+# The release notes name the exact commit.
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/gadgetbridge.yml]
+    paths: [.github/workflows/gadgetbridge.yml, 'gadgetbridge/**']
 permissions:
   contents: write
 concurrency:
@@ -21,11 +21,15 @@ jobs:
       KEYSTORE_B64: ${{ secrets.BANDREPLY_KEYSTORE_B64 }}
       STORE_PASSWORD: ${{ secrets.BANDREPLY_STORE_PASSWORD }}
     steps:
+      - uses: actions/checkout@v4
+        with: { path: own }
       - name: Source
         run: |
           git clone -q --filter=blob:none https://codeberg.org/Freeyourgadget/Gadgetbridge.git gb
           cd gb && git fetch -q origin pull/7250/head && git checkout -q "$COMMIT" && git submodule update -q --init
           git log -1 --format='%H %cI %s'
+          git apply --verbose ../own/gadgetbridge/reply-button.patch
+          grep -rn 'setKey(\|\.handle\b.*;' app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java app/src/main/java/nodomain/freeyourgadget/gadgetbridge/deviceevents/GBDeviceEventNotificationControl.java app/src/main/java/nodomain/freeyourgadget/gadgetbridge/model/NotificationSpec.java || true
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - name: Build
@@ -55,4 +59,4 @@ jobs:
         run: |
           gh release delete gadgetbridge -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
           gh release create gadgetbridge dist/gadgetbridge-bandreply.apk -R "$GITHUB_REPOSITORY" --title "Gadgetbridge with two-way messages" \
-            --notes "Unofficial build of Gadgetbridge (AGPL-3.0), commit $COMMIT of pull request 7250, with no changes. Source: https://codeberg.org/Freeyourgadget/Gadgetbridge/pulls/7250. SHA-256: $(sha256sum dist/*.apk | cut -d' ' -f1)"
+            --notes "Unofficial build of Gadgetbridge (AGPL-3.0), commit $COMMIT of pull request 7250 plus one change: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/gadgetbridge/reply-button.patch. Source of the rest: https://codeberg.org/Freeyourgadget/Gadgetbridge/pulls/7250. SHA-256: $(sha256sum dist/*.apk | cut -d' ' -f1)"
