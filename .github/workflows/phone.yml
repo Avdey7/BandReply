@@ -38,6 +38,13 @@ jobs:
           if [ -n "$KEYSTORE_B64" ]; then
             "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs ../bandreply.apk | grep -q 0542f919aab72b0288805c7394c323cb773ece28543f3c62bbe7a5457d052d59 || { echo "::error::Not signed with the BandReply key. Check the two repository secrets."; exit 1; }
           fi
+      - name: Hand over for signing elsewhere
+        # Without the signing secrets the APK carries a throwaway key. It goes to a branch and is signed outside of GitHub.
+        if: env.KEYSTORE_B64 == ''
+        run: |
+          mkdir handover && cp bandreply.apk handover/ && cd handover && echo "$GITHUB_SHA" > commit.txt && git init -q -b build-phone && git add -A
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "Build of $GITHUB_SHA, not signed for release"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" build-phone
       - name: Release
         if: env.KEYSTORE_B64 != ''
         env: { GH_TOKEN: '${{ github.token }}' }
