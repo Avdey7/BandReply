@@ -32,6 +32,7 @@ jobs:
           grep -rn 'setKey(\|\.handle\b.*;' app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java app/src/main/java/nodomain/freeyourgadget/gadgetbridge/deviceevents/GBDeviceEventNotificationControl.java app/src/main/java/nodomain/freeyourgadget/gadgetbridge/model/NotificationSpec.java || true
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
       - name: Build
         working-directory: gb
         run: |
@@ -42,7 +43,12 @@ jobs:
             echo "::add-mask::$PW"
             ARGS=(-Dnightly_store_file="$RUNNER_TEMP/key.p12" -Dnightly_store_password="$PW" -Dnightly_key_alias=bandreply -Dnightly_key_password="$PW")
           fi
-          ./gradlew assembleMainlineNightly --no-daemon --stacktrace "${ARGS[@]}" > build.log 2>&1 || { tail -80 build.log; exit 1; }
+          # The package servers sometimes answer "too many requests": wait and go on from what is already downloaded.
+          for TRY in 1 2 3 4; do
+            ./gradlew assembleMainlineNightly --no-daemon --stacktrace "${ARGS[@]}" > build.log 2>&1 && break
+            [ $TRY -lt 4 ] && grep -qE 'status code (429|5[0-9][0-9])|timed out' build.log || { grep -E 'error:|e: ' build.log | head -20; tail -60 build.log; exit 1; }
+            sleep $((TRY * 60))
+          done
           tail -5 build.log
           rm -f "$RUNNER_TEMP/key.p12"
           mkdir ../dist && find app/build/outputs/apk -name '*.apk' -exec cp {} ../dist/gadgetbridge-bandreply.apk \;

@@ -147,13 +147,13 @@ export default {
     this.write(item)
   },
   sent() {
+    if (this.kept && this.kept.id === this.sending.id) this.kept = null
     this.sending = null
     this.retry = null
-    this.kept = null
     if (this.view !== 'kb') {
       // Человек уже ушёл к списку, ответ дошёл без него.
       if (this.view === 'list') this.head = 'Отправлено'
-      this.save('draft', '')
+      this.save('draft', this.kept || '')
       try { vibrator.vibrate({ mode: 'short' }) } catch (e) {}
       return
     }
@@ -315,7 +315,11 @@ export default {
   },
   // Запоминаем недописанное вместе с тем, кому оно. В списке и при чтении черновик не трогаем.
   keep() {
-    if (this.view === 'kb') this.kept = !this.finished && this.words.length ? { id: this.to ? this.to.id : '', words: this.words.slice(), r: this.sending || this.retry } : null
+    if (this.view !== 'kb') return
+    const id = this.to ? this.to.id : ''
+    // Пустой заход к другому собеседнику чужой черновик не стирает.
+    if (this.finished || !this.words.length) { if (this.kept && this.kept.id === id) this.kept = null; return }
+    this.kept = { id: id, words: this.words.slice(), r: this.sending || this.retry }
   },
   busy() { return !!(this.path || this.drag) || Date.now() - this.lastKb < 600 },
   // Системный жест «назад»: на буквах гасим, в остальных местах выходим сами.
