@@ -42,17 +42,19 @@ export function hello(n) {
 export function heard() { stop('hi') }
 
 // Номер n один на все повторы: телефон по нему видит, что это тот же самый ответ, и второй раз не отправит.
-export function reply(id, n, text) {
+export function reply(id, n, text, at) {
   if (!conn) { if (tell) tell({ t: 'late', n: n }); return }
   let k = 0
   const go = () => {
     if (k === 3) { if (tell) tell({ t: 'late', n: n }); return }
     k++
     later('send', 3000, go)
-    push({ t: 'send', id: id, n: n, text: text })
+    push({ t: 'send', id: id, n: n, text: text, at: at })
   }
   go()
 }
+// Убрали из списка на браслете: телефон забывает сообщение и снимает его уведомление.
+export function drop(id) { if (conn) push({ t: 'drop', id: id }) }
 export function answered() { stop('send') }
 
 export function close() {

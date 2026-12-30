@@ -22,7 +22,24 @@ public final class SameMessage {
         }
     };
 
+    private static final Map<String, Integer> IDS = new LinkedHashMap<String, Integer>() {
+        @Override
+        protected boolean removeEldestEntry(final Map.Entry<String, Integer> eldest) {
+            return size() > CHATS;
+        }
+    };
+
     private SameMessage() {
+    }
+
+    /** The id under which the watch knows this chat's notification, so that dismissing there still finds it here. */
+    public static synchronized void remember(final String key, final int id) {
+        IDS.remove(key);
+        IDS.put(key, id);
+    }
+
+    public static synchronized Integer idOf(final String key) {
+        return IDS.get(key);
     }
 
     /** Null if the notification brings something new, and it then counts as shown. Otherwise the reason to skip it. */

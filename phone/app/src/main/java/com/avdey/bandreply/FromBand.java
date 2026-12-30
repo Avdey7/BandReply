@@ -36,9 +36,10 @@ public final class FromBand extends BroadcastReceiver {
                     new Handler(Looper.getMainLooper()).postDelayed(() -> { list(c); hold.finish(); }, 2500);
                     break;
                 }
+                case "drop": Inbox.drop(c, m.optString("id")); break;
                 case "send": {
                     String id = m.optString("id"), n = m.optString("n"), text = m.optString("text").trim();
-                    String why = text.isEmpty() || text.length() > LONGEST || n.isEmpty() ? "text" : Inbox.reply(c, id, n, text);
+                    String why = text.isEmpty() || text.length() > LONGEST || n.isEmpty() ? "text" : Inbox.reply(c, id, n, text, m.optLong("at", 0));
                     Bridge.note(c, why == null ? "Reply sent" : "Reply not sent: " + ("text".equals(why) ? "the text is empty or too long" : "that message is no longer on the phone"));
                     JSONObject back = new JSONObject().put("t", why == null ? "ok" : "no").put("n", n);
                     if (why != null) back.put("why", why);

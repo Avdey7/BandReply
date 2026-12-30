@@ -42,10 +42,12 @@ band "{\"t\":\"send\",\"id\":\"$ID\",\"n\":\"one\",\"text\":\"Yes, on my way\"}"
 band "{\"t\":\"send\",\"id\":\"$ID\",\"n\":\"one\",\"text\":\"Yes, on my way\"}"
 band '{"t":"send","id":"000000","n":"two","text":"To a stranger"}'
 echo "== answers to the band" >> $R; said >> $R
-sleep 4; echo "== after the reply: notifications of that chat (must be 0)" >> $R; adb shell dumpsys notification --noredact | sed -n '/Notification List/,/mArchive/p' | grep -c 'text=.*See you at seven' >> $R
+sleep 4; adb logcat -c; band '{"t":"hi"}'; echo "== list after the reply (no See you at seven)" >> $R; said >> $R
+echo "== after the reply: notifications of that chat (must be 0)" >> $R; adb shell dumpsys notification --noredact | sed -n '/Notification List/,/mArchive/p' | grep -c 'text=.*See you at seven' >> $R
 adb emu sms send 7045550123 "See you at seven?"; sleep 6; adb emu sms send 7045550123 "Bring the cable"; sleep 6
-echo "== what the band would show: the text, then after the reply only the two new ones" >> $R; adb logcat -d -s FAKEWATCH:I | grep FAKEWATCH: | sed 's/.*FAKEWATCH: //' >> $R
-sleep 0; echo "== sent texts on the phone (must be exactly one)" >> $R
+diary >> $R; echo "== what the band would show: the text, then after the reply only the two new ones" >> $R; adb logcat -b main -d -s FAKEWATCH:I | grep FAKEWATCH: | sed 's/.*FAKEWATCH: //' >> $R
+sleep 0; band '{"t":"hi"}'; DID=$(said | tail -1 | grep -o '"id":"[0-9a-f]*","who":"(704)' | head -1 | cut -d'"' -f4); band "{\"t\":\"drop\",\"id\":\"$DID\"}"; adb logcat -c; band '{"t":"hi"}'; echo "== list after swiping that chat away (no Bring the cable), its notifications (0)" >> $R; said >> $R; adb shell dumpsys notification --noredact | sed -n '/Notification List/,/mArchive/p' | grep -c 'text=.*Bring the cable' >> $R
+echo "== sent texts on the phone (must be exactly one)" >> $R
 adb root > /dev/null; sleep 4; adb shell "content query --uri content://sms --projection address:type:read:body" >> $R 2>&1
 adb shell am start -W -n $P/.MainActivity; shot 2-home
 adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez settings true; shot 3-settings

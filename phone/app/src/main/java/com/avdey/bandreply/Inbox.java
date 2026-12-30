@@ -178,6 +178,23 @@ public final class Inbox extends NotificationListenerService {
         return l;
     }
 
+    /** Swiped away on the band: forget it and clear its notification. The chat stays unread. */
+    static void drop(Context c, String id) {
+        Item item = null;
+        synchronized (ITEMS) { for (Item i : ITEMS) if (i.id.equals(id)) item = i; if (item != null) ITEMS.remove(item); }
+        if (item == null) return;
+        StatusBarNotification s = seen(item.key, item.at);
+        Inbox me = live;
+        if (s != null && me != null) me.cancelNotification(s.getKey());
+        Bridge.note(c, "Removed on the band");
+    }
+
+    /** The chat was opened or read on the phone, so there is nothing left to answer. One that was only swiped away stays in the list. */
+    @Override public void onNotificationRemoved(StatusBarNotification s, RankingMap ranking, int reason) {
+        if (reason != REASON_APP_CANCEL && reason != REASON_APP_CANCEL_ALL && reason != REASON_CLICK) return;
+        synchronized (ITEMS) { ITEMS.removeIf(i -> i.key.equals(s.getKey())); }
+    }
+
     /**
      * An answered chat is done: mark it as read with its own button, then clear it from the phone, and so from the band.
      * Not if something newer has come in since: that has not been seen yet.
@@ -214,7 +231,7 @@ public final class Inbox extends NotificationListenerService {
     }
 
     /** Types the text into the message's own Reply button. Returns null, or the reason it did not work. */
-    static String reply(Context c, String id, String nonce, String text) {
+    static String reply(Context c, String id, String nonce, String text, long at) {
         Item item = null;
         synchronized (ITEMS) {
             if (DONE.contains(nonce)) return null;   // the band repeated a request that already went through
@@ -230,7 +247,9 @@ public final class Inbox extends NotificationListenerService {
         RemoteInput.setResultsSource(fill, RemoteInput.SOURCE_FREE_FORM_INPUT);
         try {
             item.reply.actionIntent.send(c, 0, fill);
-            if (Bridge.prefs(c).getBoolean("done", true)) finish(item.key, item.at);
+            long answered = at > 0 ? at : item.at;   // what was on the band while typing, not what may have come in since
+            synchronized (ITEMS) { ITEMS.removeIf(i -> i.id.equals(id) && i.at <= answered); }
+            if (Bridge.prefs(c).getBoolean("done", true)) finish(item.key, answered);
             return null;
         } catch (PendingIntent.CanceledException e) {
             synchronized (ITEMS) { DONE.remove(nonce); }

@@ -14,25 +14,31 @@
     <div class="abs send"><text class="sendtxt">{{sendText}}</text></div>
     <!-- Всё остальное лежит поверх клавиатуры: она уже готова и открывается сразу. -->
     <div class="abs over" if="{{view !== 'kb'}}">
-      <!-- Браслет обрезает детей по размеру родителя, поэтому у roll высота настоящая, а area не даёт ей вылезти за экран. -->
-      <div class="abs area">
-      <div class="abs roll" style="top: {{6 + rollY}}px; height: {{rollH}}px;">
-        <div class="abs card" for="{{cards}}" style="top: {{$item.t}}px; background-color: {{$item.i === hot ? '#3a3b40' : '#1c1d20'}};">
-          <text class="abs cwho">{{$item.who}}</text>
-          <text class="abs cwhen" style="color: {{$item.k}};">{{$item.when}}</text>
-          <text class="abs ctext">{{$item.text}}</text>
-        </div>
-        <div class="abs row" for="{{rows}}" style="top: {{$item.t}}px; background-color: {{$item.i === hot ? '#3a3b40' : '#1c1d20'}};">
-          <text class="abs rname">{{$item.name}}</text>
-          <text class="abs rnote" style="color: {{$item.k}};">{{$item.note}}</text>
-          <div class="abs sw" if="{{$item.sw}}" style="background-color: {{$item.bg}};"><div class="abs knob" style="left: {{$item.x}}px; background-color: {{$item.kn}};"></div></div>
-        </div>
-      </div>
-      <text class="abs full" if="{{view === 'read'}}" style="top: {{6 + fullY}}px; height: {{fullH}}px;">{{full}}</text>
-      </div>
-      <!-- Полосы сверху и снизу закрывают то, что прокрутили. -->
-      <div class="abs lid"><text class="abs head">{{head}}</text></div>
-      <div class="abs foot"></div>
+      <text class="abs head">{{head}}</text>
+      <!-- Прокручивает сам браслет: через touchmove и top выходило рывками. -->
+      <list class="abs ls" bounces="true" if="{{view === 'list' && cards.length > 0}}">
+        <list-item class="li" type="card" for="{{cards}}" ontouchstart="cardDown($idx)" onclick="cardTap($idx)">
+          <div class="abs card {{$item.id === out ? 'out' : ''}}">
+            <text class="abs cwho">{{$item.who}}</text>
+            <text class="abs cwhen" style="color: {{$item.k}};">{{$item.when}}</text>
+            <text class="abs ctext">{{$item.text}}</text>
+          </div>
+        </list-item>
+      </list>
+      <list class="abs ls" bounces="true" if="{{view === 'set'}}">
+        <list-item class="lr" type="row" for="{{rows}}" onclick="rowTap($idx)">
+          <div class="abs row">
+            <text class="abs rname">{{$item.name}}</text>
+            <text class="abs rnote" style="color: {{$item.k}};">{{$item.note}}</text>
+            <div class="abs sw" if="{{$item.sw}}" style="background-color: {{$item.bg}};"><div class="abs knob" style="left: {{$item.x}}px; background-color: {{$item.kn}};"></div></div>
+          </div>
+        </list-item>
+      </list>
+      <list class="abs ls" bounces="true" if="{{view === 'read'}}">
+        <list-item class="lt" type="text" style="height: {{fullH}}px;" onclick="textTap()">
+          <text class="abs full" style="height: {{fullH}}px;">{{full}}</text>
+        </list-item>
+      </list>
       <text class="abs hint" if="{{view === 'list'}}">{{hint}}</text>
       <div class="abs main hbtn" if="{{view === 'list' && hintBtn !== ''}}"><text class="mtxt">{{hintBtn}}</text></div>
       <div class="abs tabs" if="{{view === 'list' || view === 'set'}}">
@@ -65,11 +71,7 @@ const FONT = 28
 const HOLD = 400 // через столько миллисекунд зажатая «←» начинает стирать сама
 const LETTERS = 12 // сначала по букве, после стольких букв словами
 const OWN_MAX = 80 // сколько своих слов помнить на каждый язык
-const AREA = 74 // верх списка и текста
-const BODY = 366 // их видимая высота
 const FOOT = 440 // ниже вкладки или главная кнопка
-const CARD = 122 // шаг карточек сообщений
-const ROW = 88 // шаг строк в опциях
 // Как в самом браслете: серые кнопки с белым текстом. Бирюзовый только «включено», оранжевый только ошибка,
 // жёлтый только у гласных. Всё остальное белое и серое.
 const MAIN = '#6fe3d4'
@@ -88,7 +90,7 @@ const place = (list, size, w, vowel) => list.map(k => ({
 const AREAS = [['lang', 8, 403, 49, 51], ['mode', 57, 403, 49, 51], ['mark', 106, 403, 49, 51], ['del', 155, 403, 49, 51], ['send', 40, 455, 132, 50]]
 
 export default {
-  private: { view: 'list', head: 'Chats', cards: [], rows: [], rollY: 0, rollH: 20, hot: -1, hint: 'Connecting to phone…', hintBtn: '', full: '', fullY: 0, fullH: 40, nameK: SOFT, sendText: 'Done', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
+  private: { view: 'list', head: 'Chats', cards: [], rows: [], out: '', hint: 'Connecting to phone…', hintBtn: '', full: '', fullH: 40, nameK: SOFT, sendText: 'Done', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
 
   onInit() {
     this.words = []
@@ -118,6 +120,9 @@ export default {
     this.touch = null
     this.wait = []
     this.jumped = ''
+    this.down = null // карточка, на которой начался жест
+    this.acted = 0 // когда сработал последний взмах: система может сообщить о нём дважды
+    this.cleared = {} // убранные: номер сообщения и его время, более новое от того же человека покажется
     this.dead = false
     this.own = { ru: {}, en: {} }
     this.showKeys()
@@ -148,13 +153,13 @@ export default {
     if (m.t === 'list') link.heard()
     if (m.t !== 'none' && m.t !== 'late') this.linked = true
     // Под пальцем список не переставляем: иначе откроется не то сообщение.
-    if (this.touch) { this.wait.push(m); return }
+    if (this.touch && Date.now() - this.touch.at < 2500) { this.wait.push(m); return }
     if (m.t === 'list') {
-      this.items = (Array.isArray(m.items) ? m.items : []).filter(x => x && x.id && x.who && x.text)
+      this.items = (Array.isArray(m.items) ? m.items : []).filter(x => x && x.id && x.who && x.text && !this.old(x))
       this.noAccess = m.on === false
       this.refresh()
       if (m.open) this.jump(String(m.open), m.write === true)
-    } else if (m.t === 'new' && m.item && m.item.id && m.item.who && m.item.text) {
+    } else if (m.t === 'new' && m.item && m.item.id && m.item.who && m.item.text && !this.old(m.item)) {
       this.items = [m.item].concat(this.items.filter(x => x.id !== m.item.id)).slice(0, 6)
       this.refresh()
       // Без вибрации: о сообщении уже сообщило само уведомление браслета.
@@ -182,7 +187,21 @@ export default {
     this.write(item)
     this.quick = true
   },
+  // Уже убрано с браслета. Если телефон этого не услышал, напоминаем.
+  old(x) {
+    const c = this.cleared[x.id]
+    if (!c || x.at > c.at) return false
+    if (c.tell) link.drop(x.id)
+    return true
+  },
+  clear(id, at, tell) {
+    this.cleared[id] = { at: at || 0, tell: tell }
+    this.items = this.items.filter(x => x.id !== id || x.at > at)
+    if (this.kept && this.kept.id === id) { this.kept = null; this.save('draft', '') }
+    if (tell) link.drop(id)
+  },
   sent() {
+    this.clear(this.sending.id, this.sending.at, false)
     if (this.kept && this.kept.id === this.sending.id) this.kept = null
     this.sending = null
     this.retry = null
@@ -214,19 +233,17 @@ export default {
     // Собирать надо из слов: на экране в конце стоит курсор.
     const text = this.text()
     const r = this.retry
-    this.sending = r && r.id === this.to.id && r.text === text ? r : { id: this.to.id, text: text, n: Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36) }
+    this.sending = r && r.id === this.to.id && r.text === text ? r : { id: this.to.id, at: this.to.at, text: text, n: Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36) }
     this.saveDraft()
     this.name = 'Sending…'
     this.nameK = SOFT
     this.sendText = '…'
-    link.reply(this.sending.id, this.sending.n, text)
+    link.reply(this.sending.id, this.sending.n, text, this.sending.at)
   },
 
   // ---------------- Список и чтение ----------------
   // Одна вкладка на экране, одна прокрутка. Клавиатура и чтение живут отдельно.
   tab(name) {
-    this.rollY = 0
-    this.hot = -1
     this.view = name
     this.head = name === 'set' ? 'Settings' : this.sending ? 'Sending…' : 'Chats'
     this.refresh()
@@ -241,12 +258,10 @@ export default {
   },
   showList() {
     this.rows = []
-    this.cards = this.items.map((x, i) => {
+    this.cards = this.items.map(x => {
       const draft = this.kept && this.kept.id === x.id
-      return { i: i, t: i * CARD, who: x.who, text: x.text, when: draft ? 'draft' : this.ago(x.at), k: draft ? MAIN : SOFT }
+      return { id: x.id, who: x.who, text: x.text, when: draft ? 'draft' : this.ago(x.at), k: draft ? MAIN : SOFT }
     })
-    this.rollH = Math.max(20, this.items.length * CARD - 8)
-    this.roll(this.rollY)
     const empty = !this.items.length
     this.hint = !empty ? '' : this.linked === false ? 'No connection to phone' : this.linked === null ? 'Connecting to phone…'
       : this.noAccess ? 'Allow notification access for BandReply on your phone' : 'No new messages'
@@ -264,9 +279,7 @@ export default {
       sw('Auto language', this.opt.auto),
       go('Phone', this.linked ? 'Connected' : this.linked === null ? 'Connecting…' : 'No link. Retry', this.linked === false ? BAD : this.linked ? MAIN : SOFT),
       go('Practice', 'Goes to nobody', SOFT)
-    ].map((x, i) => { x.i = i; x.t = i * ROW; return x })
-    this.rollH = this.rows.length * ROW - 8
-    this.roll(this.rollY)
+    ]
   },
   choose(i) {
     const key = ['vibro', 'vowel', 'auto'][i]
@@ -285,10 +298,6 @@ export default {
     link.hello(0)
   },
   buzz(mode) { if (this.opt.vibro) try { vibrator.vibrate({ mode: mode }) } catch (e) {} },
-  roll(y) {
-    const v = Math.round(Math.max(Math.min(0, BODY - this.rollH), Math.min(0, y)))
-    if (v !== this.rollY) this.rollY = v
-  },
   read(item) {
     this.to = item
     this.head = item.who
@@ -305,7 +314,6 @@ export default {
       while (w > 190) { lines++; w -= 184 }
     })
     this.fullH = (lines + 1) * 34
-    this.fullY = 0
     this.view = 'read'
   },
   write(item) {
@@ -353,25 +361,45 @@ export default {
     this.quick = false
     this.tab(trial ? 'set' : 'list')
   },
-  // Что лежит под пальцем на вкладке: номер карточки или строки, иначе -1.
-  under(p) {
-    if (p.y < AREA || p.y >= FOOT) return -1
-    const step = this.view === 'list' ? CARD : ROW
-    const y = p.y - AREA - this.rollY
-    const i = Math.floor(y / step)
-    return y - i * step < step - 8 && i < (this.view === 'list' ? this.items : this.rows).length ? i : -1
+  // ---------------- Касания списков. Прокрутку и отличие касания от неё браслет берёт на себя ----------------
+  cardDown(i) { this.down = { item: this.items[i], at: Date.now() } },
+  cardTap(i) {
+    if (Date.now() - this.acted < 400 || this.out) return
+    const d = this.down
+    const item = d && d.item && Date.now() - d.at < 2500 ? d.item : this.items[i]
+    this.down = null
+    if (item) this.read(item)
+  },
+  rowTap(i) { if (Date.now() - this.acted >= 400) this.choose(i) },
+  textTap() { if (Date.now() - this.acted >= 400 && this.view === 'read') this.write(this.to) },
+  // Взмах: вправо на шаг назад, влево убирает карточку, с которой он начался.
+  flick(dir) {
+    const now = Date.now()
+    if (this.view === 'kb' || now - this.acted < 500) return
+    if (dir === 'right') { this.acted = now; this.back(); return }
+    const d = this.down
+    if (dir !== 'left' || this.view !== 'list' || !d || !d.item || now - d.at > 2500 || this.out) return
+    this.acted = now
+    this.down = null
+    this.out = d.item.id
+    this.buzz('short')
+    setTimeout(() => {
+      this.out = ''
+      if (this.dead) return
+      this.clear(d.item.id, d.item.at, true)
+      this.refresh()
+    }, 190)
   },
   overTouch(p, q) {
-    this.hot = -1
+    if (p.view !== this.view) return // касание уже сработало и сменило экран
     if (this.view === 'done') { this.back(); return }
-    if (this.side(p, q) > 0) { this.back(); return }
-    if (p.rolled || Math.abs(q.x - p.x) + Math.abs(q.y - p.y) > 24) return
-    if (this.view === 'read') { this.write(this.to); return }
-    if (p.y >= FOOT) { this.tab(p.x < 106 ? 'list' : 'set'); return }
-    const i = this.under(p)
-    if (this.view === 'set') { if (i >= 0) this.choose(i); return }
-    if (i >= 0) this.read(this.items[i])
-    else if (!this.items.length && this.hintBtn) this.again()
+    const dx = this.side(p, q)
+    if (dx) { this.flick(dx > 0 ? 'right' : 'left'); return }
+    if (Math.abs(q.x - p.x) + Math.abs(q.y - p.y) > 24) return
+    if (p.y >= FOOT) {
+      if (this.view === 'read') this.write(this.to)
+      else this.tab(p.x < 106 ? 'list' : 'set')
+    } else if (this.view === 'list' && !this.items.length && this.hintBtn) this.again()
   },
 
   load(key, done) {
@@ -439,12 +467,13 @@ export default {
   busy() { return !!(this.path || this.drag) || Date.now() - this.lastKb < 600 },
   // Системный жест «назад»: на буквах гасим, в остальных местах выходим сами.
   onBackPress() {
-    if (this.view !== 'kb') { if (!this.touch && Date.now() - this.lastKb > 600) this.back() }
+    if (this.view !== 'kb') { if (!this.touch && Date.now() - this.lastKb > 600) this.flick('right') }
     else if (!this.busy()) this.exit()
     return true
   },
   // Обработчик нужен, чтобы система не тянула страницу за пальцем.
   onSwipe(e) {
+    if (e && this.view !== 'kb') { this.flick(e.direction); return }
     if (e && e.direction === 'right' && this.view === 'kb' && !this.busy() && this.from) this.exit()
   },
   // Недописанный текст переживает случайный выход. После «Done» он стирается.
@@ -494,8 +523,7 @@ export default {
     this.from = null
     this.last = p
     if (this.view !== 'kb') {
-      this.touch = { x: p.x, y: p.y, from: this.view === 'read' ? this.fullY : this.rollY, rolled: false }
-      if (this.view === 'list' || this.view === 'set') this.hot = this.under(p)
+      this.touch = { x: p.x, y: p.y, view: this.view, at: Date.now() }
       return
     }
     if (p.y >= 34 && p.y < 80 && !this.sending) { this.drag = { x: p.x, y: p.y, from: this.runX, moved: false, at: Date.now() }; return }
@@ -549,17 +577,7 @@ export default {
     const p = this.point(e)
     if (!p) return
     this.last = p
-    if (this.touch) {
-      const dy = p.y - this.touch.y
-      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(p.x - this.touch.x)) { this.touch.rolled = true; if (this.hot >= 0) this.hot = -1 }
-      if (!this.touch.rolled) return
-      if (this.view === 'list' || this.view === 'set') this.roll(this.touch.from + dy)
-      else if (this.view === 'read' && this.fullH > BODY) {
-        const y = Math.round(Math.max(BODY - this.fullH, Math.min(0, this.touch.from + p.y - this.touch.y)))
-        if (y !== this.fullY) this.fullY = y
-      }
-      return
-    }
+    if (this.touch) return
     if (this.drag) {
       if (Math.abs(p.x - this.drag.x) > 8) this.drag.moved = true
       if (this.drag.moved) this.moveLine(this.drag.from + p.x - this.drag.x)
@@ -611,7 +629,6 @@ export default {
   onCancel() {
     this.stopHold()
     this.touch = null
-    this.hot = -1
     this.wait.splice(0).forEach(m => this.onPhone(m))
     this.drag = null
     if (this.path) this.finishPath()
@@ -787,22 +804,26 @@ export default {
 .top { left: 66px; top: 2px; width: 80px; height: 36px; font-size: 27px; color: #ffffff; text-align: center; }
 .name { left: 53px; top: 9px; width: 106px; height: 28px; font-size: 19px; text-align: center; lines: 1; text-overflow: ellipsis; }
 .over { left: 0px; top: 0px; width: 212px; height: 520px; background-color: #000000; }
-.area { left: 0px; top: 68px; width: 212px; height: 372px; }
-.roll { left: 6px; width: 200px; }
-.lid { left: 0px; top: 0px; width: 212px; height: 68px; background-color: #000000; }
-.foot { left: 0px; top: 440px; width: 212px; height: 80px; background-color: #000000; }
+.ls { left: 0px; top: 72px; width: 212px; height: 366px; flex-direction: column; }
+.li { width: 212px; height: 122px; }
+.lr { width: 212px; height: 88px; }
+.lt { width: 212px; }
 .head { left: 34px; top: 24px; width: 144px; height: 36px; font-size: 25px; font-weight: bold; color: #ffffff; text-align: center; lines: 1; text-overflow: ellipsis; }
-.card { left: 0px; width: 200px; height: 114px; border-radius: 24px; }
+.card { left: 6px; top: 0px; width: 200px; height: 114px; border-radius: 24px; background-color: #1c1d20; }
+.card:active { background-color: #3a3b40; }
+.out { animation-name: out; animation-duration: 180ms; animation-timing-function: ease-in; animation-fill-mode: forwards; }
+@keyframes out { from { transform: translateX(0px); } to { transform: translateX(-212px); } }
 .cwho { left: 14px; top: 8px; width: 112px; height: 32px; font-size: 23px; font-weight: bold; color: #ffffff; lines: 1; text-overflow: ellipsis; }
 .cwhen { left: 124px; top: 12px; width: 64px; height: 26px; font-size: 18px; text-align: right; lines: 1; }
 .ctext { left: 14px; top: 42px; width: 172px; height: 64px; font-size: 23px; line-height: 31px; color: #e2e3e6; lines: 2; text-overflow: ellipsis; }
-.row { left: 0px; width: 200px; height: 80px; border-radius: 24px; }
+.row { left: 6px; top: 0px; width: 200px; height: 80px; border-radius: 24px; background-color: #1c1d20; }
+.row:active { background-color: #3a3b40; }
 .rname { left: 14px; top: 11px; width: 176px; height: 30px; line-height: 30px; font-size: 21px; font-weight: bold; color: #ffffff; lines: 1; }
 .rnote { left: 14px; top: 43px; width: 180px; height: 26px; font-size: 18px; lines: 1; }
 .sw { left: 136px; top: 41px; width: 50px; height: 28px; border-radius: 14px; }
 .knob { top: 3px; width: 22px; height: 22px; border-radius: 11px; }
 .hint { left: 20px; top: 180px; width: 172px; height: 134px; font-size: 24px; line-height: 33px; color: #ffffff; text-align: center; }
-.full { left: 14px; width: 186px; font-size: 25px; line-height: 34px; color: #ffffff; }
+.full { left: 14px; top: 0px; width: 186px; font-size: 25px; line-height: 34px; color: #ffffff; }
 .main { width: 148px; height: 56px; border-radius: 28px; background-color: #292a2e; align-items: center; justify-content: center; }
 .mtxt { width: 148px; height: 34px; line-height: 34px; font-size: 24px; font-weight: bold; color: #ffffff; text-align: center; }
 .hbtn { left: 32px; top: 324px; }
