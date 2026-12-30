@@ -14,7 +14,7 @@ jobs:
           again git fetch -q --shallow-since=2026-10-20 origin master:refs/remotes/origin/master
           again git ls-remote origin 'refs/pull/*/head' > ../refs
           R=$(awk -F/ '$3>=7300{print "+refs/pull/"$3"/head:refs/pr/"$3}' ../refs); echo "$R" | wc -l
-          again git fetch -q --shallow-since=2026-10-20 origin $R || true
+          for r in $(echo "$R" | xargs -n 60 | tr ' ' ','); do again git fetch -q --depth 1 origin $(echo $r | tr ',' ' ') || true; done
           B=b3cb625dab178d07a29cdb9d4297573deb76fcbf; again git fetch -q --shallow-since=2026-10-20 origin pull/7250/head
           X=app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi; D=app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi; H=app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect
           mkdir ../o; O=$PWD/../o
@@ -22,7 +22,8 @@ jobs:
           git log --format='%h %ad %an %s' --date=short origin/master -- $X/activity/impl/SleepDetailsParser.java > $O/sleeplog.txt
           git diff $B origin/master -- $X/activity $D app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity > $O/xiaomi.diff
           git diff $B origin/master -- $H > $O/hc.diff
-          git for-each-ref --format='%(refname)' refs/pr | while read r; do n=${r##*/}; [ "$n" -ge 7200 ] || continue; if git diff --name-only origin/master...$r 2>/dev/null | grep -q SleepDetailsParser; then echo "$n $(git log -1 --format='%h %ad %s' --date=short $r)"; git diff origin/master...$r > $O/pr-$n.diff; fi; done > $O/prs.txt || true
-          mkdir $O/base; git archive $B app/src/main/java app/src/main/proto app/src/test app/src/main/res/values/strings.xml app/src/main/res/xml | tar x -C $O/base
+          P=$X/activity/impl/SleepDetailsParser.java; git show origin/master:$P > $O/master-SleepDetailsParser.java
+          git for-each-ref --format='%(refname)' refs/pr | while read r; do n=${r##*/}; git show $r:$P > /tmp/p 2>/dev/null || continue; if grep -qE 'case 6' /tmp/p; then echo "$n $(git log -1 --format='%h %ad %s' --date=short $r)"; cp /tmp/p $O/pr-$n.java; fi; done > $O/prs.txt || true
+          mkdir $O/base; git archive $B app/src/main/java app/src/test app/src/main/res/values/strings.xml app/src/main/res/xml | tar x -C $O/base
           cd $O && git init -q -b source && git add -A && git -c user.name=x -c user.email=x@users.noreply.github.com commit -qm "$GITHUB_SHA"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" source
