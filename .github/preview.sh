@@ -51,7 +51,18 @@ echo "== after the reply: notifications of that chat (only the code message and 
 adb emu sms send 7045550123 "See you at seven?"; sleep 6; adb emu sms send 7045550123 "Bring the cable"; sleep 6
 diary >> $R; echo "== what the band would show: the text, then after the reply only the two new ones" >> $R; adb logcat -b main -d -s FAKEWATCH:I | grep FAKEWATCH: | sed 's/.*FAKEWATCH: //' >> $R
 sleep 0; band '{"t":"hi"}'; DID=$(said | tail -1 | grep -o '"id":"[0-9a-f]*","who":"(704)' | head -1 | cut -d'"' -f4); band "{\"t\":\"drop\",\"id\":\"$DID\"}"; adb logcat -c; band '{"t":"hi"}'; echo "== list after swiping that chat away (no Bring the cable), and what is left on the phone" >> $R; said >> $R; adb shell dumpsys notification --noredact | sed -n '/Notification List/,/mArchive/p' | grep -E 'NotificationRecord|text=' | cut -c1-150 >> $R
-echo "== sent texts on the phone (must be exactly one)" >> $R
+# Dismissed on the band: gone from the list at once, but an answer that is already being typed still goes out.
+key_of() { adb shell dumpsys notification --noredact | awk -v t="$1" '/NotificationRecord\(/{r=$0} index($0,"text=" t){print r; exit}' | grep -o '0|[^ ]*|[0-9]*' | head -1; }
+adb emu sms send 7045550142 "Dismiss me"; sleep 7; adb emu sms send 7045550143 "Keep me"; sleep 7
+adb logcat -c; band '{"t":"hi"}'; echo "== dismiss: before (both)" >> $R; said >> $R
+DK=$(key_of "Dismiss me"); GID=$(said | tail -1 | grep -o '"id":"[0-9a-f]*","who":"[^"]*","text":"Dismiss me' | cut -d'"' -f4); echo "$DK $GID" >> $R
+adb logcat -c; adb shell am broadcast -a fake.DISMISS -n nodomain.freeyourgadget.gadgetbridge/fake.Log --es key "'$DK'" > /dev/null; sleep 4; echo "== dismiss: told to the open band app (only Keep me, no open)" >> $R; said >> $R
+adb shell dumpsys notification --noredact | sed -n '/Notification List/,/mArchive/p' | grep -E 'text=' | cut -c1-80 >> $R
+adb logcat -c; adb emu sms send 7045550143 "Keep me too"; sleep 7; band '{"t":"hi"}'; echo "== after another message (still no Dismiss me)" >> $R; said >> $R
+adb logcat -c; band "{\"t\":\"send\",\"id\":\"$GID\",\"n\":\"late\",\"text\":\"Still answered\"}"; echo "== answer to the dismissed one (ok)" >> $R; said >> $R
+adb emu sms send 7045550142 "New one"; sleep 7; adb logcat -c; band '{"t":"hi"}'; echo "== the same chat writes again (New one is listed)" >> $R; said >> $R
+KK=$(key_of "Keep me too"); adb logcat -c; adb shell am broadcast -a fake.DISMISS -n nodomain.freeyourgadget.gadgetbridge/fake.Log --es key "'$KK'" > /dev/null; sleep 2; press "$KK" $M; band '{"t":"hi"}'; echo "== button pressed as the notification went away (band, and Keep me too with open)" >> $R; said >> $R
+echo "== sent texts on the phone (must be two: Yes, on my way and Still answered)" >> $R
 adb root > /dev/null; sleep 4; adb shell "content query --uri content://sms --projection address:type:read:body" >> $R 2>&1
 adb shell am start -W -n $P/.MainActivity; shot 2-home
 adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez settings true; shot 3-settings

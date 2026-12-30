@@ -85,7 +85,7 @@ const FOOT = 440 // ниже вкладки или главная кнопка
 // жёлтый только у гласных. Всё остальное белое и серое.
 const MAIN = '#ffffff'
 const SOFT = '#999999'
-const VERSION = '0.17.0'
+const VERSION = '0.18.0'
 const BAD = '#ff9d80'
 const VOWEL = '#ffc94d'
 const DIGITS = '1234567890'.split('').map((c, i) => ({
@@ -100,7 +100,7 @@ const place = (list, size, w, vowel) => list.map(k => ({
 const AREAS = [['lang', 8, 403, 49, 51], ['mode', 57, 403, 49, 51], ['mark', 106, 403, 49, 51], ['del', 155, 403, 49, 51], ['send', 40, 455, 132, 50]]
 
 export default {
-  private: { view: 'list', head: 'Chats', cards: [], rows: [], out: '', bye: false, hint: 'Connecting to phone…', hintBtn: '', full: '', fullH: 40, nameK: SOFT, sendText: 'Done', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
+  private: { view: 'list', head: 'Chats', cards: [], rows: [], out: '', bye: false, hint: '', hintBtn: '', full: '', fullH: 40, nameK: SOFT, sendText: 'Done', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
 
   onInit() {
     this.words = []
@@ -141,15 +141,10 @@ export default {
     this.learned = false
     this.reading = '' // какой словарь сейчас читается
     this.ready = null // слово, которое ждёт словаря
-    this.stale = false // список из памяти браслета, телефон ещё не ответил
-    this.lastSaved = ''
-    // Сначала то, что видно: прошлый список, пока телефон просыпается. Клавиатуру и словарь готовит write().
-    this.load('last', v => {
-      if (!Array.isArray(v) || this.linked !== null || this.items.length) return
-      this.items = v.filter(x => x && x.id && x.who && x.text)
-      this.stale = this.items.length > 0
-      this.refresh()
-    })
+    // Обычно список приходит за доли секунды. Надпись о связи нужна, только если телефон просыпается дольше.
+    this.slow = false
+    setTimeout(() => { this.slow = true; if (!this.dead && this.linked === null) this.refresh() }, 700)
+    this.save('last', '') // прошлые версии хранили здесь сообщения
     this.load('own', v => { if (v && v.ru && v.en) { this.own = v; this.learned = false } })
     this.load('lang', v => { if (v === 'en' && this.view !== 'kb') this.lang = v })
     this.load('draft', v => {
@@ -176,18 +171,14 @@ export default {
     if (m.t === 'list') {
       this.items = (Array.isArray(m.items) ? m.items : []).filter(x => x && x.id && x.who && x.text && !this.old(x))
       this.noAccess = m.on === false
-      this.stale = false
-      this.saveLast()
       this.refresh()
       if (m.open) this.jump(String(m.open), m.write === true)
     } else if (m.t === 'new' && m.item && m.item.id && m.item.who && m.item.text && !this.old(m.item)) {
       this.items = [m.item].concat(this.items.filter(x => x.id !== m.item.id)).slice(0, 6)
-      this.saveLast()
       this.refresh()
       // Без вибрации: о сообщении уже сообщило само уведомление браслета.
     } else if (m.t === 'none') {
       this.linked = false
-      if (this.stale) { this.items = []; this.stale = false } // старое без телефона не показываем: ответить на него нельзя
       this.refresh()
     } else if (this.sending && m.n === this.sending.n) {
       link.answered()
@@ -221,12 +212,7 @@ export default {
     this.cleared[id] = { at: at || 0, tell: tell }
     this.items = this.items.filter(x => x.id !== id || x.at > at)
     if (this.kept && this.kept.id === id) { this.kept = null; this.save('draft', '') }
-    this.saveLast()
     if (tell) link.drop(id)
-  },
-  saveLast() {
-    const s = JSON.stringify(this.items)
-    if (s !== this.lastSaved) { this.lastSaved = s; this.save('last', this.items) }
   },
   sent() {
     this.clear(this.sending.id, this.sending.at, false)
@@ -293,7 +279,7 @@ export default {
     // Телефон повторил то же самое: перерисовывать нечего, иначе список дёрнется под пальцем.
     if (JSON.stringify(cards) !== JSON.stringify(this.cards)) this.cards = cards
     const empty = !this.items.length
-    this.hint = !empty ? '' : this.linked === false ? 'No connection to phone' : this.linked === null ? 'Connecting to phone…'
+    this.hint = !empty ? '' : this.linked === false ? 'No connection to phone' : this.linked === null ? (this.slow ? 'Connecting to phone…' : '')
       : this.noAccess ? 'Allow notification access for BandReply on your phone' : 'No new messages'
     this.hintBtn = empty && (this.linked === false || this.noAccess) ? 'Retry' : ''
   },

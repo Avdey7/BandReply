@@ -11,6 +11,7 @@ public class Log extends android.content.BroadcastReceiver {
                 }, null, 0, null, null);
             return;
         }
+        if ("fake.DISMISS".equals(i.getAction())) { Listener.live.cancelNotification(i.getStringExtra("key")); return; }   // "Dismiss" on the band
         android.util.Log.i("FAKEBRIDGE", i.getAction().replaceAll(".*\\.", "") + " " + i.getStringExtra("payload"));
     }
 }

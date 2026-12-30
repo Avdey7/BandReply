@@ -8,6 +8,8 @@ import nodomain.freeyourgadget.gadgetbridge.externalevents.SameMessage;
 
 /** Shows what Gadgetbridge would do with each notification of a chat. */
 public class Listener extends NotificationListenerService {
+    static Listener live;
+    @Override public void onListenerConnected() { live = this; }
     @Override public void onNotificationPosted(StatusBarNotification s) {
         Notification n = s.getNotification();
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0 || !s.getPackageName().contains("messaging")) return;

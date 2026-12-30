@@ -31,7 +31,13 @@ public final class Inbox extends NotificationListenerService {
     private static final long DAY = 24 * 60 * 60 * 1000L, OPEN = 5 * 60 * 1000L, FRESH = 20 * 1000L;
 
     /** [id] is random and only ever sent to the band, so knowing it proves that a reply comes from there. */
-    private static final class Item { String id, key, who, text; long at; Notification.Action reply; }
+    private static final class Item {
+        String id, key, who, text; long at; Notification.Action reply;
+        /** Its notification is gone, so it is no longer listed. It is still kept here: an answer to it may be half typed on the band. */
+        boolean gone;
+        /** The person cleared it, so it stays gone even if the messaging app shows the same message again. */
+        boolean cleared;
+    }
 
     private static final Pattern READ = Pattern.compile("mark (as )?read|прочитан|прочитат", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static volatile Inbox live;
@@ -147,12 +153,16 @@ public final class Inbox extends NotificationListenerService {
         for (byte x : b) id.append(String.format("%02x", x));
         i.id = id.toString(); i.key = s.getKey(); i.who = cut(who.toString(), NAME); i.text = cut(text.toString(), TEXT); i.at = at; i.reply = reply;
         synchronized (ITEMS) {
-            for (Item o : ITEMS) if (o.key.equals(i.key) && o.text.equals(i.text) && o.at == i.at) { o.reply = reply; return null; }   // same message, notification redrawn
+            for (Item o : ITEMS) if (o.key.equals(i.key) && o.text.equals(i.text) && o.at == i.at) {   // same message, notification redrawn
+                o.reply = reply;
+                if (any || !o.cleared) o.gone = o.cleared = false;
+                return null;
+            }
             // One line per conversation. The id stays while the sender is the same: a second message may arrive during typing.
             for (Item o : ITEMS) if (o.key.equals(i.key) && o.who.equals(i.who)) i.id = o.id;
             ITEMS.removeIf(o -> o.key.equals(i.key));
             ITEMS.add(0, i);
-            while (ITEMS.size() > MAX) ITEMS.remove(ITEMS.size() - 1);
+            while (ITEMS.size() > 4 * MAX) ITEMS.remove(ITEMS.size() - 1);
         }
         return i;
     }
@@ -193,7 +203,8 @@ public final class Inbox extends NotificationListenerService {
         synchronized (ITEMS) {
             ITEMS.removeIf(i -> System.currentTimeMillis() - i.at > DAY);
             ITEMS.sort((x, y) -> Long.compare(y.at, x.at));
-            for (Item i : ITEMS) a.put(json(i));
+            // The one whose button was just pressed goes along even if pressing it cleared the notification.
+            for (Item i : ITEMS) if (a.length() < MAX && (!i.gone || (i.id.equals(openId) && System.currentTimeMillis() - openAt < FRESH))) a.put(json(i));
         }
         JSONObject l = new JSONObject().put("t", "list").put("on", running()).put("items", a);
         synchronized (ITEMS) {
@@ -213,10 +224,18 @@ public final class Inbox extends NotificationListenerService {
         Bridge.note(c, "Removed on the band");
     }
 
-    /** The chat was opened or read on the phone, so there is nothing left to answer. One that was only swiped away stays in the list. */
+    /** A message is listed for as long as its notification is there: answered, read or cleared, on the phone or on the band, it goes everywhere. */
     @Override public void onNotificationRemoved(StatusBarNotification s, RankingMap ranking, int reason) {
-        if (reason != REASON_APP_CANCEL && reason != REASON_APP_CANCEL_ALL && reason != REASON_CLICK) return;
-        synchronized (ITEMS) { ITEMS.removeIf(i -> i.key.equals(s.getKey())); }
+        boolean app = reason == REASON_APP_CANCEL || reason == REASON_APP_CANCEL_ALL, any = false;
+        synchronized (ITEMS) {
+            for (Item i : ITEMS) if (i.key.equals(s.getKey()) && !i.gone) { i.gone = any = true; i.cleared = !app; }
+        }
+        // If the app is open on the band, the message leaves its list at once.
+        if (any && System.currentTimeMillis() - bandAt < OPEN) try {
+            JSONObject l = list();
+            l.remove("open"); l.remove("write");
+            Bridge.send(this, l);
+        } catch (JSONException e) { /* cannot happen with these types */ }
     }
 
     /**

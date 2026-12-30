@@ -5,6 +5,7 @@
                 <action android:name="nodomain.freeyourgadget.gadgetbridge.command.SEND_WATCH_APP_MESSAGE" />
                 <action android:name="nodomain.freeyourgadget.gadgetbridge.command.LAUNCH_WATCH_APP" />
                 <action android:name="fake.PRESS" />
+                <action android:name="fake.DISMISS" />
             </intent-filter>
         </receiver>
         <service android:name="fake.Listener" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">

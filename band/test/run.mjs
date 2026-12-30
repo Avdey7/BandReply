@@ -100,10 +100,10 @@ pg.acted=0;pg.cardDown(0);dn(100,100);L.on({t:'new',item:it('z','Новый','!'
 pg.lastKb=0;pg.acted=0;ok(pg.onBackPress(),false);pg.onHide();await wait(600);ok(back,0);pg.onShow() // браслет закрыл сам: своего выхода уже нет
 mv(20,200,150,205);await wait(600);ok(back,1);ok(pg.bye,true);ok(JSON.parse(S.exit),'app');pg=list();L.on({t:'list',on:true,items:six});back=0;mv(20,200,150,205);await wait(200);ok(back,1) // второй раз уже без ожидания
 S.exit='';back=1
-// прошлый список виден сразу, повтор того же ничего не перерисовывает, без телефона старое исчезает, запуск словарь не трогает
-S.last='';pg=list();ok(pg.cards.length,0);L.on({t:'list',on:true,items:six});ok(JSON.parse(S.last).length,5);pg=list();ok(pg.cards.length,5);ok(pg.hint,'');ok(pg.keys.length,0);{const c=pg.cards;L.on({t:'list',on:true,items:six});ok(pg.cards===c,true);ok(pg.stale,false)}
-pg=list();ok(pg.stale,true);L.on({t:'none'});ok(pg.cards.length,0);ok(pg.hint,'No connection to phone');pg=list();tap(100,100);ok(pg.view,'read');tap(100,200);ok(pg.view,'kb');L.on({t:'list',on:true,items:six});ok(pg.view,'kb');mv(40,430,150,435);pg.acted=0;pg.cardDown(0);pg.onSwipe({direction:'left'});await wait(260);ok(JSON.parse(S.last).length,4)
-{pg=list();L.on({t:'list',on:true,items:[]});ok(S.last,'[]')}
+// список не хранится на браслете, повтор того же ничего не перерисовывает, убранное на телефоне исчезает сразу, запуск словарь не трогает
+S.last='x';pg=list();ok(S.last,'""');ok(pg.cards.length,0);ok(pg.hint,'');await wait(750);ok(pg.hint,'Connecting to phone…');L.on({t:'list',on:true,items:six});ok(pg.hint,'');ok(pg.cards.length,5);ok(pg.keys.length,0);{const c=pg.cards;L.on({t:'list',on:true,items:six});ok(pg.cards===c,true)}
+{const one=six.filter(x=>x&&x.id&&x.who&&x.text).slice(1);L.on({t:'list',on:true,items:one});ok(pg.cards.length,4);tap(100,100);ok(pg.view,'read');tap(100,200);ok(pg.view,'kb');const id=pg.to.id;L.on({t:'list',on:true,items:one.slice(1)});ok(pg.view,'kb');ok(pg.to.id,id);sw('привет');pg.press('send');ok(pg.sending.id,id)}
+pg=list();L.on({t:'none'});ok(pg.cards.length,0);ok(pg.hint,'No connection to phone');ok(S.last,'""')
 // нет связи, пустой список, нет доступа
 pg=list();L.on({t:'none'});ok(pg.hint,'No connection to phone');L.out.length=0;tap(100,350);ok(L.out[0],'hi');ok(pg.hintBtn,'');L.on({t:'list',on:false,items:[]});if(!/access/.test(pg.hint))throw Error(pg.hint);L.on({t:'list',on:true,items:[]});ok(pg.hint,'No new messages');L.on({t:'list',items:[{},null,{id:'q'}]});ok(pg.cards.length,0)
 // из уведомления: кнопка ведёт сразу к клавиатуре и один раз, самооткрытие не мешает писать
