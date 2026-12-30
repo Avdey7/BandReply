@@ -1,0 +1,112 @@
+== now wait 0: shown on the band, there on the phone, missing in the app
+14:43:39.547  SHOW null: Messages is doing work in the background
+14:43:39.735  REMOVED reason 8 Messages is doing work in the background
+14:43:40.036  SHOW (704) 555-0110: First apple
+14:43:47.636  SHOW null: Messages is doing work in the background
+14:43:48.725  REMOVED reason 10 First apple
+14:43:48.994  REMOVED reason 8 Messages is doing work in the background
+14:43:49.062  SHOW (704) 555-0110: Second apple
+== now wait 0.2: shown on the band, there on the phone, missing in the app
+14:43:57.833  SHOW null: Messages is doing work in the background
+14:43:57.905  REMOVED reason 8 Messages is doing work in the background
+14:43:58.056  SHOW (704) 555-0111: First bread
+14:44:04.870  SHOW (704) 555-0111: Second bread
+== now wait 0.4: shown on the band, there on the phone, missing in the app
+14:44:16.128  SHOW (704) 555-0112: First cheese
+14:44:23.609  SHOW (704) 555-0112: Second cheese
+== now wait 0.6: shown on the band, there on the phone, missing in the app
+14:44:34.770  SHOW (704) 555-0113: First dinner
+14:44:42.355  SHOW (704) 555-0113: Second dinner
+== now wait 0.8: shown on the band, there on the phone, missing in the app
+14:44:53.600  SHOW (704) 555-0114: First eggs
+14:45:01.393  SHOW (704) 555-0114: Second eggs
+== now wait 1: shown on the band, there on the phone, missing in the app
+14:45:12.667  SHOW (704) 555-0115: First fish
+14:45:20.750  SHOW (704) 555-0115: Second fish
+== now wait 1.2: shown on the band, there on the phone, missing in the app
+14:45:31.928  SHOW (704) 555-0116: First grapes
+14:45:40.117  SHOW (704) 555-0116: Second grapes
+== now wait 1.4: shown on the band, there on the phone, missing in the app
+14:45:51.381  SHOW (704) 555-0117: First honey
+14:45:59.830  SHOW (704) 555-0117: Second honey
+== now wait 1.7: shown on the band, there on the phone, missing in the app
+14:46:11.005  SHOW (704) 555-0118: First icing
+14:46:19.716  SHOW (704) 555-0118: Second icing
+== now wait 2: shown on the band, there on the phone, missing in the app
+14:46:30.955  SHOW (704) 555-0119: First juice
+14:46:39.947  SHOW (704) 555-0119: Second juice
+== now wait 2.4: shown on the band, there on the phone, missing in the app
+14:46:51.250  SHOW (704) 555-0120: First kiwi
+14:47:00.664  SHOW (704) 555-0120: Second kiwi
+== now wait 2.8: shown on the band, there on the phone, missing in the app
+14:47:11.918  SHOW (704) 555-0121: First lemon
+14:47:21.739  SHOW (704) 555-0121: Second lemon
+== now wait 3.2: shown on the band, there on the phone, missing in the app
+14:47:32.983  SHOW (704) 555-0122: First mango
+14:47:43.207  SHOW (704) 555-0122: Second mango
+== plain wait 0.4: shown on the band, there on the phone, listed in the app
+14:48:02.502  SHOW (704) 555-0123: First noodles
+14:48:09.354  SHOW null: Messages is doing work in the background
+14:48:09.795  SKIP (already shown) (704) 555-0119: Second juice
+14:48:09.808  SKIP (already shown) (704) 555-0120: Second kiwi
+14:48:09.816  SKIP (already shown) (704) 555-0121: Second lemon
+14:48:09.825  SKIP (already shown) (704) 555-0122: Second mango
+14:48:09.834  SKIP (own message) (704) 555-0123: First noodles
+14:48:09.847  SKIP (already shown) (704) 555-0100: Warm up
+14:48:09.848  SKIP (own message) (704) 555-0110: Second apple
+14:48:09.867  SKIP (already shown) (704) 555-0111: Second bread
+14:48:09.868  SKIP (already shown) (704) 555-0112: Second cheese
+14:48:09.979  REMOVED reason 8 Messages is doing work in the background
+14:48:10.209  SHOW (704) 555-0123: Second noodles
+== plain wait 1.2: shown on the band, there on the phone, listed in the app
+14:48:20.975  SHOW null: Messages is doing work in the background
+14:48:20.984  REMOVED reason 8 Messages is doing work in the background
+14:48:21.173  SHOW (704) 555-0124: First olives
+14:48:28.034  SHOW null: Messages is doing work in the background
+14:48:28.340  REMOVED reason 8 Messages is doing work in the background
+14:48:28.467  SKIP (already shown) (704) 555-0119: Second juice
+14:48:28.477  SKIP (already shown) (704) 555-0120: Second kiwi
+14:48:28.486  SKIP (already shown) (704) 555-0121: Second lemon
+14:48:28.495  SKIP (already shown) (704) 555-0122: Second mango
+14:48:28.503  SKIP (already shown) (704) 555-0123: Second noodles
+14:48:28.518  SKIP (own message) (704) 555-0124: First olives
+14:48:28.520  SKIP (already shown) (704) 555-0100: Warm up
+14:48:28.527  SKIP (own message) (704) 555-0110: Second apple
+14:48:29.230  SHOW null: Messages is doing work in the background
+14:48:29.257  REMOVED reason 8 Messages is doing work in the background
+14:48:29.450  SHOW (704) 555-0124: Second olives
+== texts on the phone
+Row: 0 address=7045550124, type=1, read=0, body=Second olives
+Row: 1 address=7045550124, type=2, read=1, body=Answer
+Row: 2 address=7045550124, type=1, read=1, body=First olives
+Row: 3 address=7045550123, type=1, read=0, body=Second noodles
+Row: 4 address=7045550123, type=2, read=1, body=Answer
+Row: 5 address=7045550123, type=1, read=1, body=First noodles
+Row: 6 address=7045550122, type=1, read=0, body=Second mango
+Row: 7 address=7045550122, type=1, read=0, body=First mango
+Row: 8 address=7045550121, type=1, read=0, body=Second lemon
+Row: 9 address=7045550121, type=1, read=0, body=First lemon
+Row: 10 address=7045550120, type=1, read=0, body=Second kiwi
+Row: 11 address=7045550120, type=1, read=0, body=First kiwi
+Row: 12 address=7045550119, type=1, read=0, body=Second juice
+Row: 13 address=7045550119, type=1, read=0, body=First juice
+Row: 14 address=7045550118, type=1, read=0, body=Second icing
+Row: 15 address=7045550118, type=1, read=0, body=First icing
+Row: 16 address=7045550117, type=1, read=0, body=Second honey
+Row: 17 address=7045550117, type=1, read=0, body=First honey
+Row: 18 address=7045550116, type=1, read=0, body=Second grapes
+Row: 19 address=7045550116, type=1, read=0, body=First grapes
+Row: 20 address=7045550115, type=1, read=0, body=Second fish
+Row: 21 address=7045550115, type=1, read=0, body=First fish
+Row: 22 address=7045550114, type=1, read=0, body=Second eggs
+Row: 23 address=7045550114, type=1, read=0, body=First eggs
+Row: 24 address=7045550113, type=1, read=0, body=Second dinner
+Row: 25 address=7045550113, type=1, read=0, body=First dinner
+Row: 26 address=7045550112, type=1, read=0, body=Second cheese
+Row: 27 address=7045550112, type=1, read=0, body=First cheese
+Row: 28 address=7045550111, type=1, read=0, body=Second bread
+Row: 29 address=7045550111, type=1, read=0, body=First bread
+Row: 30 address=7045550110, type=2, read=1, body=Answer
+Row: 31 address=7045550110, type=1, read=1, body=Second apple
+Row: 32 address=7045550110, type=1, read=1, body=First apple
+Row: 33 address=7045550100, type=1, read=0, body=Warm up
