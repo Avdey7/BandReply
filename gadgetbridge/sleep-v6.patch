@@ -1,0 +1,84 @@
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/SleepDetailsParser.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/SleepDetailsParser.java
+@@ -52,7 +52,7 @@
+ 
+     @Override
+     public boolean parse(final Context context, final GBDevice gbDevice, final XiaomiActivityFileId fileId, final byte[] bytes) {
+-        // Seems to come both as DetailType.DETAILS (version 2) and DetailType.SUMMARY (version 4, 5)
++        // Seems to come both as DetailType.DETAILS (version 2) and DetailType.SUMMARY (version 4, 5, 6)
+         final int version = fileId.getVersion();
+         final int headerSize;
+         switch (version) {
+@@ -65,6 +65,9 @@
+             case 5:
+                 headerSize = 2;
+                 break;
++            case 6:
++                headerSize = 3;
++                break;
+             default:
+                 LOG.warn("Unknown sleep details version {}", fileId.getVersion());
+                 return false;
+@@ -80,7 +83,7 @@
+             LOG.warn("Expected 0 padding after fileId, got {} - parsing might fail", fileIdPadding);
+         }
+ 
+-        final byte[] header = new byte[headerSize];
++        byte[] header = new byte[headerSize];
+         buf.get(header);
+ 
+         final int isAwake = buf.get() & 0xff; // 0/1 - more correctly this would be !isSleepFinish
+@@ -94,7 +97,8 @@
+ 
+         int sleepQuality = -1;
+         if (fileId.getVersion() >= 4) {
+-            if (validData(header, headerIdx)) {
++            // Version 6 always has the byte, even if it is flagged as not valid (naps)
++            if (version >= 6 || validData(header, headerIdx)) {
+                 sleepQuality = buf.get() & 0xff;
+             }
+             headerIdx++;
+@@ -131,11 +135,21 @@
+             buf.get(new byte[9]);
+             final int bedTime2 = buf.getInt(); // around ~30 min before bedTime, is previous one fall asleep time?
+             final int wakeupTime2 = buf.getInt(); // == wakeupTime
+-            intoBedTime = bedTime2 * 1000L;
+-            sample.setIntoBedTime(intoBedTime);
++            if (bedTime2 > 0) { // 0 for naps
++                intoBedTime = bedTime2 * 1000L;
++                sample.setIntoBedTime(intoBedTime);
++            }
+             headerIdx += 5;
+         }
+ 
++        if (version >= 6) {
++            // 24 bytes of unknown meaning, then up to three or four series of samples (heart rate, SpO2, HRV), depending
++            // on the firmware and on which measurements are enabled. None of them are needed, and each packet below
++            // starts with a marker, so go straight to the first one instead of relying on the size of the series.
++            buf.position(buf.position() + 24);
++            header = new byte[headerSize];
++        }
++
+         // Heart rate samples
+         if (validData(header, headerIdx)) {
+             LOG.debug("Heart rate samples from offset {}", Integer.toHexString(buf.position()));
+@@ -228,6 +242,11 @@
+                 //  - Summary = 16,
+                 //  - Stages = 17
+ 
++                if (version >= 6 && type != 16 && type != 17) {
++                    // Some of the packets are still unknown, and so is whether they have a body. Look for the next marker.
++                    continue;
++                }
++
+                 if (type == 0x2 || type == 0x3 || type == 0x9 || type == 0xc || type == 0xd || type == 0xe || type == 0xf || type == 0x12) {
+                     // the bytes reserved for the data length are believed to be flags, as they
+                     // do not actually have any data following the headers
+@@ -278,6 +297,7 @@
+ 
+                     if (sample == null) {
+                         sample = new XiaomiSleepTimeSample();
++                        sample.setIsAwake(isAwake == 1);
+                         if (intoBedTime != null) {
+                             sample.setIntoBedTime(intoBedTime);
+                         }

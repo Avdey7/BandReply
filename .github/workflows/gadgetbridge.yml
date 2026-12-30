@@ -1,5 +1,5 @@
 name: Gadgetbridge with two-way messages
-# Builds Gadgetbridge (AGPL-3.0) from its own source with pull request 7250 and gadgetbridge/reply-button.patch:
+# Builds Gadgetbridge (AGPL-3.0) from its own source with pull request 7250, gadgetbridge/reply-button.patch and gadgetbridge/sleep-v6.patch (sleep of the Smart Band 11):
 # https://codeberg.org/Freeyourgadget/Gadgetbridge/pulls/7250
 # The release notes name the exact commit.
 on:
@@ -14,6 +14,27 @@ concurrency:
 env:
   COMMIT: b3cb625dab178d07a29cdb9d4297573deb76fcbf
 jobs:
+  sleep-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: own }
+      - run: |
+          for t in 1 2 3 4; do git clone -q --filter=blob:none https://codeberg.org/Freeyourgadget/Gadgetbridge.git gb && break; rm -rf gb; sleep $((t * 20)); done
+          cd gb && git fetch -q origin pull/7250/head && git checkout -q "$COMMIT" && git submodule update -q --init
+          git apply --verbose ../own/gadgetbridge/reply-button.patch ../own/gadgetbridge/sleep-v6.patch
+          cp ../own/gadgetbridge/SameMessage.java app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/
+          cp ../own/gadgetbridge/SleepDetailsV6Test.java app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+      - working-directory: gb
+        run: |
+          ./gradlew :app:testMainlineDebugUnitTest --tests '*SleepDetailsV6Test' --no-daemon > test.log 2>&1 && OK=yes || OK=no
+          grep -hoE '<testsuite [^>]*|<testcase [^>]*|<failure message="[^"]{0,300}' app/build/test-results/testMainlineDebugUnitTest/*SleepDetailsV6Test.xml || { grep -E 'error:|e: |What went wrong' -A4 test.log | head -40; tail -30 test.log; }
+          [ $OK = yes ]
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -25,10 +46,11 @@ jobs:
         with: { path: own }
       - name: Source
         run: |
-          git clone -q --filter=blob:none https://codeberg.org/Freeyourgadget/Gadgetbridge.git gb
+          for t in 1 2 3 4; do git clone -q --filter=blob:none https://codeberg.org/Freeyourgadget/Gadgetbridge.git gb && break; rm -rf gb; sleep $((t * 20)); done
           cd gb && git fetch -q origin pull/7250/head && git checkout -q "$COMMIT" && git submodule update -q --init
           git log -1 --format='%H %cI %s'
           git apply --verbose ../own/gadgetbridge/reply-button.patch
+          git apply --verbose ../own/gadgetbridge/sleep-v6.patch
           cp ../own/gadgetbridge/SameMessage.java app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/
           grep -rn 'setKey(\|\.handle\b.*;' app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java app/src/main/java/nodomain/freeyourgadget/gadgetbridge/deviceevents/GBDeviceEventNotificationControl.java app/src/main/java/nodomain/freeyourgadget/gadgetbridge/model/NotificationSpec.java || true
       - uses: actions/setup-java@v4
@@ -73,4 +95,4 @@ jobs:
         run: |
           gh release delete gadgetbridge -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
           gh release create gadgetbridge dist/gadgetbridge-bandreply.apk -R "$GITHUB_REPOSITORY" --title "Gadgetbridge with two-way messages" \
-            --notes "Unofficial build of Gadgetbridge (AGPL-3.0), commit $COMMIT of pull request 7250 plus one change: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/gadgetbridge/reply-button.patch. Source of the rest: https://codeberg.org/Freeyourgadget/Gadgetbridge/pulls/7250. SHA-256: $(sha256sum dist/*.apk | cut -d' ' -f1)"
+            --notes "Unofficial build of Gadgetbridge (AGPL-3.0), commit $COMMIT of pull request 7250 plus the patches in https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA/gadgetbridge. Source of the rest: https://codeberg.org/Freeyourgadget/Gadgetbridge/pulls/7250. SHA-256: $(sha256sum dist/*.apk | cut -d' ' -f1)"
