@@ -151,7 +151,6 @@ public final class MainActivity extends Activity {
         toggle(group("Messages"), "all", "Messengers", "Besides texts, show WhatsApp, Telegram and other chats that have a Reply button");
         LinearLayout band = group("On the band");
         toggle(band, "done", "Clear after replying", "Marks the chat as read and removes the notification from the phone and the band");
-        toggle(band, "auto", "Open right away", "A new message opens on the band by itself");
         LinearLayout safe = group("Protection");
         text(safe, "Sign-in codes stay off the band", 17, false, R.color.ink, 0);
         text(safe, "Messages with one-time codes stay on the phone. This is always on.", 14, false, R.color.soft, 4);

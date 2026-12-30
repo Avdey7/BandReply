@@ -38,9 +38,8 @@ public final class Inbox extends NotificationListenerService {
     private static final SecureRandom RANDOM = new SecureRandom();
     /** When the band app last spoke: new messages are pushed only while it is likely open. */
     static volatile long bandAt;
-    /** The message the band app should show as soon as it asks for the list, and whether to start with typing. */
+    /** The message whose button was pressed: the band app starts typing an answer to it as soon as it asks for the list. */
     private static String openId;
-    private static boolean openWrite;
     private static long openAt;
 
     static boolean running() { return live != null; }
@@ -65,14 +64,13 @@ public final class Inbox extends NotificationListenerService {
         Item i = take(s, false);
         if (i == null) return;
         long quiet = System.currentTimeMillis() - bandAt;
-        // The optional mode that opens each new message on the band. Never while the app is in use there.
-        if (quiet > 60_000 && Bridge.prefs(this).getBoolean("auto", false) && System.currentTimeMillis() - i.at < 60_000) { show(this, i.id, false); return; }
+        // The band app never opens by itself: the notification already announces the message, and two of them look like a double.
         if (quiet > OPEN) return;
         try { Bridge.send(this, new JSONObject().put("t", "new").put("item", json(i))); } catch (JSONException e) { /* cannot happen with these types */ }
     }
 
-    private static void show(Context c, String id, boolean write) {
-        synchronized (ITEMS) { openId = id; openWrite = write; openAt = System.currentTimeMillis(); }
+    private static void show(Context c, String id) {
+        synchronized (ITEMS) { openId = id; openAt = System.currentTimeMillis(); }
         Bridge.launch(c);
     }
 
@@ -101,7 +99,7 @@ public final class Inbox extends NotificationListenerService {
             return true;
         }
         Bridge.note(c, "Button: opening the keyboard on the band");
-        show(c, id, true);
+        show(c, id);
         // If the app was already open on the band it will not ask again, so tell it.
         if (System.currentTimeMillis() - bandAt < OPEN) try { Bridge.send(c, list()); } catch (JSONException e) { /* cannot happen with these types */ }
         return true;
@@ -173,7 +171,7 @@ public final class Inbox extends NotificationListenerService {
         }
         JSONObject l = new JSONObject().put("t", "list").put("on", running()).put("items", a);
         synchronized (ITEMS) {
-            if (openId != null && System.currentTimeMillis() - openAt < FRESH) l.put("open", openId).put("write", openWrite);
+            if (openId != null && System.currentTimeMillis() - openAt < FRESH) l.put("open", openId).put("write", true);
         }
         return l;
     }
