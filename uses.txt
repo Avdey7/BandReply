@@ -1,0 +1,4 @@
+./GBProtobufGenerator/src/main/proto/xiaomi/wear_notification.proto:8:  optional NotificationId openOnPhone = 2;
+./GBProtobufGenerator/src/main/proto/xiaomi/wear_notification.proto:43:  optional bool repliesAllowed = 11; // only for calls?
+./GBProtobufGenerator/src/main/proto/xiaomi/wear_notification.proto:45:  optional bool openOnPhone = 13; // 1 to show "Open on phone", needs key
+./app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java:301:                .setRepliesAllowed(canSendSms())

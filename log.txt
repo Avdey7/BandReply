@@ -1,0 +1,30 @@
+4a815c833 Xiaomi: note the ignored kilometre bit of the v1 height change
+64490de1e Xiaomi: no altitude for v1 GPS points
+6a22b2b13 Xiaomi: altitude profile from v1 workout details
+c29eb155d Xiaomi: Pass a Context to the workout summary parser
+19842089a Xiaomi: allow watch app messages per device
+5915f754c Xiaomi: queue watch app messages until the app is launched
+f14c653c0 Xiaomi: send messages to apps installed on the watch
+25ad69aee Set supports{SmsReply,PhoneSilentMode,GpsSharing} for all devices
+0695d9c4e Xiaomi: parse Mi Watch Color Sport workouts
+c64cc6249 Xiaomi: Fix timing-dependent Sleep as Android stale-start test
+ddf952387 Xiaomi SPP V2: replace Link interface with overridable methods
+8170a5174 Xiaomi: ignore unsolicited chunked ack start
+2b8b2935f Xiaomi: fix sleep stages parsing failing on trailing CRC
+f18a89acc Xiaomi: enable VO2 max
+12464c50b Xiaomi: enable body energy
+33493b921 Xiaomi: convert the reported heart rate interval to seconds
+cd729593b Xiaomi: recognize the outdoor running v8 workout DETAILS bitmap
+2c5e54813 Xiaomi Watch 5: Initial support
+a7b4a6552 Xiaomi: Do not treat open on phone as a canned messages reply
+835884ab1 Add device-agnostic FIT activity export (#6268)
+35276c5cf btle+br: switch performConnected/performImmediately to queueConnected/queueImmediately (#5107)
+485df6a02 ble+bt: replace setState with setUpdateState
+1b1137d4b Replace disabled device icons with color filter
+87fa5b44d Fix multi location weather support on some Xiaomi devices. (#4512)
+cd7c7092b Xiaomi: Workout parser for jump roping (#4389)
+b3f29d16b Add support for XIAOMI Smart Band 9 Pro (MiBand9Pro) (#4363) Co-authored-by: gjaekel <gjaekel@noreply.codeberg.org> Co-committed-by: gjaekel <gjaekel@noreply.codeberg.org>
+ea145228a Deprecate SMS Receiver
+64c024a5c Added support for xiaomi redmi watch 3 (#3582)
+8f2924c87 Xiaomi: Reject call with SMS reply
+1b2a9ac14 Xiaomi: When sending contacts, use correct command to replace the ones already on the watch
