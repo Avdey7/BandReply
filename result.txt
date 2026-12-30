@@ -1,0 +1,121 @@
+== list for the band (must hold one message, no code)
+LAUNCH_WATCH_APP null
+SEND_WATCH_APP_MESSAGE {"t":"list","on":true,"items":[{"id":"fb4fb96fb158cbdd1bbf94a6","who":"(704) 555-0123","text":"See you at seven?","at":1798641815268}]}
+== test message, pressed as Gadgetbridge does: must say band
+0|com.avdey.bandreply|1|null|10209
+SEND_WATCH_APP_MESSAGE {"t":"new","item":{"id":"6f15cf468365bfb15e23db05","who":"Test","text":"Answer me from the band","at":1798641845556}}
+LAUNCH_WATCH_APP null
+PRESS band
+SEND_WATCH_APP_MESSAGE {"t":"list","on":true,"items":[{"id":"6f15cf468365bfb15e23db05","who":"Test","text":"Answer me from the band","at":1798641845556},{"id":"fb4fb96fb158cbdd1bbf94a6","who":"(704) 555-0123","text":"See you at seven?","at":1798641815268}],"open":"6f15cf468365bfb15e23db05","write":true}
+SEND_WATCH_APP_MESSAGE {"t":"list","on":true,"items":[{"id":"6f15cf468365bfb15e23db05","who":"Test","text":"Answer me from the band","at":1798641845556},{"id":"fb4fb96fb158cbdd1bbf94a6","who":"(704) 555-0123","text":"See you at seven?","at":1798641815268}],"open":"6f15cf468365bfb15e23db05","write":true}
+== lost key (band), another app (phone)
+LAUNCH_WATCH_APP null
+PRESS band
+PRESS phone
+== pressed right after the app was killed: must say band
+SEND_WATCH_APP_MESSAGE {"t":"new","item":{"id":"c97daa06d76242bb99fd7e91","who":"Test","text":"Answer me from the band","at":1798641869574}}
+LAUNCH_WATCH_APP null
+PRESS band
+== diary
+    <string name="log">14:44:36  Button: opening the keyboard on the band
+14:44:29  Test message shown
+14:44:25  Button: the notification is gone from the phone, opening on the phone
+14:44:21  Button: the notification is gone from the phone, showing the list
+14:44:17  Test passed, your reply: It works
+14:44:17  Reply sent
+14:44:13  Band connected, messages: 2
+14:44:08  Button: opening the keyboard on the band
+14:44:05  Test message shown
+14:43:54  Band connected, messages: 1</string>
+== answers to the band
+SEND_WATCH_APP_MESSAGE {"t":"ok","n":"one"}
+SEND_WATCH_APP_MESSAGE {"t":"ok","n":"one"}
+SEND_WATCH_APP_MESSAGE {"t":"no","n":"two","why":"old"}
+== the band during the reply (nothing may be SHOWn)
+SKIP (own message) (704) 555-0123: See you at seven?
+SKIP (already shown) (704) 555-0199: Your verification code is 482913
+REMOVED reason 10 See you at seven?
+== list after the reply (no See you at seven)
+SEND_WATCH_APP_MESSAGE {"t":"list","on":true,"items":[{"id":"c8431facbe98e8aed0bcea1f","who":"Test","text":"Answer me from the band","at":1798641869574}]}
+== after the reply: notifications of that chat (only the code message and the test may be left)
+    NotificationRecord(0x07cd536f: pkg=com.avdey.bandreply user=UserHandle{0} id=1 tag=null importance=4 key=0|com.avdey.bandreply|1|null|10209: Notif
+                android.text=String (Answer me from the band)
+                  [0] Bundle[{extras=Bundle[{}], sender_person=android.app.Person@6090bc6f, sender=Test, text=Answer me from the band, time=1798641869
+    NotificationRecord(0x01a8a95a: pkg=com.google.android.apps.messaging user=UserHandle{0} id=7 tag=incoming_message_group_key importance=4 key=0|com
+                android.text=null
+    NotificationRecord(0x02b80126: pkg=com.google.android.apps.messaging user=UserHandle{0} id=2 tag=com.google.android.apps.messaging:incoming_messag
+                android.text=String (Your verification code is 482913)
+                  [0] Bundle[{extras=Bundle[{}], sender_person=android.app.Person@1752cc7e, sender=(704) 555-0199, text=Your verification code is 4829
+    NotificationRecord(0x04109451: pkg=android user=UserHandle{-1} id=2147483647 tag=ranker_group importance=2 key=-1|android|2147483647|ranker_group|
+    NotificationRecord(0x0523a5b7: pkg=android user=UserHandle{-1} id=19 tag=null importance=2 key=-1|android|19|null|1000: Notification(channel=PHYSI
+                android.text=String (Keyboard layout set to English (US). Tap to change.)
+    NotificationRecord(0x0142e653: pkg=android user=UserHandle{-1} id=55 tag=null importance=2 key=-1|android|55|null|1000: Notification(channel=DEVEL
+                android.text=String (Performance is impacted. To disable, check bootloader.)
+    <string name="log">14:45:07  Band connected, messages: 1
+14:44:59  Reply not sent: that message is no longer on the phone
+14:44:55  Reply sent
+14:44:51  Reply sent
+14:44:47  Band connected, messages: 2
+14:44:36  Button: opening the keyboard on the band
+14:44:29  Test message shown
+14:44:25  Button: the notification is gone from the phone, opening on the phone
+14:44:21  Button: the notification is gone from the phone, showing the list
+14:44:17  Test passed, your reply: It works
+14:44:17  Reply sent
+14:44:13  Band connected, messages: 2</string>
+== what the band would show: the text, then after the reply only the two new ones
+SHOW (704) 555-0123: See you at seven?
+SHOW (704) 555-0123: Bring the cable
+== list after swiping that chat away (no Bring the cable), and what is left on the phone
+SEND_WATCH_APP_MESSAGE {"t":"list","on":true,"items":[{"id":"c8431facbe98e8aed0bcea1f","who":"Test","text":"Answer me from the band","at":1798641869574}]}
+    NotificationRecord(0x04e395be: pkg=com.google.android.apps.messaging user=UserHandle{0} id=7 tag=incoming_message_group_key importance=4 key=0|com
+                android.text=null
+    NotificationRecord(0x02b80126: pkg=com.google.android.apps.messaging user=UserHandle{0} id=2 tag=com.google.android.apps.messaging:incoming_messag
+                android.text=String (Your verification code is 482913)
+                  [0] Bundle[{extras=Bundle[{}], sender_person=android.app.Person@1752cc7e, sender=(704) 555-0199, text=Your verification code is 4829
+    NotificationRecord(0x07cd536f: pkg=com.avdey.bandreply user=UserHandle{0} id=1 tag=null importance=4 key=0|com.avdey.bandreply|1|null|10209: Notif
+                android.text=String (Answer me from the band)
+                  [0] Bundle[{extras=Bundle[{}], sender_person=android.app.Person@6090bc6f, sender=Test, text=Answer me from the band, time=1798641869
+    NotificationRecord(0x04109451: pkg=android user=UserHandle{-1} id=2147483647 tag=ranker_group importance=2 key=-1|android|2147483647|ranker_group|
+    NotificationRecord(0x0523a5b7: pkg=android user=UserHandle{-1} id=19 tag=null importance=2 key=-1|android|19|null|1000: Notification(channel=PHYSI
+                android.text=String (Keyboard layout set to English (US). Tap to change.)
+    NotificationRecord(0x0142e653: pkg=android user=UserHandle{-1} id=55 tag=null importance=2 key=-1|android|55|null|1000: Notification(channel=DEVEL
+                android.text=String (Performance is impacted. To disable, check bootloader.)
+== dismiss: before (both)
+SEND_WATCH_APP_MESSAGE {"t":"list","on":true,"items":[{"id":"a621ae704fe51bccbf8b28d9","who":"(704) 555-0143","text":"Keep me","at":1798641943136},{"id":"3eca6ae5676175ad71aa9fe5","who":"(704) 555-0142","text":"Dismiss me","at":1798641936134},{"id":"c8431facbe98e8aed0bcea1f","who":"Test","text":"Answer me from the band","at":1798641869574}]}
+0|com.google.android.apps.messaging|2|com.google.android.apps.messaging:incoming_message:3|10136 3eca6ae5676175ad71aa9fe5
+== dismiss: told to the open band app (only Keep me, no open)
+SEND_WATCH_APP_MESSAGE {"t":"list","on":true,"items":[{"id":"a621ae704fe51bccbf8b28d9","who":"(704) 555-0143","text":"Keep me","at":1798641943136},{"id":"c8431facbe98e8aed0bcea1f","who":"Test","text":"Answer me from the band","at":1798641869574}]}
+                android.text=null
+                android.text=String (Keep me)
+                  [0] Bundle[{extras=Bundle[{}], sender_person=android.app.Perso
+                android.text=String (Your verification code is 482913)
+                  [0] Bundle[{extras=Bundle[{}], sender_person=android.app.Perso
+                android.text=String (Answer me from the band)
+                  [0] Bundle[{extras=Bundle[{}], sender_person=android.app.Perso
+                android.text=String (Keyboard layout set to English (US). Tap to
+                android.text=String (Performance is impacted. To disable, check 
+== after another message (still no Dismiss me)
+SEND_WATCH_APP_MESSAGE {"t":"new","item":{"id":"a621ae704fe51bccbf8b28d9","who":"(704) 555-0143","text":"Keep me too","at":1798641958584}}
+SEND_WATCH_APP_MESSAGE {"t":"list","on":true,"items":[{"id":"a621ae704fe51bccbf8b28d9","who":"(704) 555-0143","text":"Keep me too","at":1798641958584},{"id":"c8431facbe98e8aed0bcea1f","who":"Test","text":"Answer me from the band","at":1798641869574}]}
+== answer to the dismissed one (ok)
+SEND_WATCH_APP_MESSAGE {"t":"ok","n":"late"}
+== the same chat writes again (New one is listed)
+SEND_WATCH_APP_MESSAGE {"t":"list","on":true,"items":[{"id":"7bdedd337419a3080070ce72","who":"(704) 555-0142","text":"New one","at":1798641973772},{"id":"a621ae704fe51bccbf8b28d9","who":"(704) 555-0143","text":"Keep me too","at":1798641958584},{"id":"c8431facbe98e8aed0bcea1f","who":"Test","text":"Answer me from the band","at":1798641869574}]}
+== button pressed as the notification went away (band, and Keep me too with open)
+SEND_WATCH_APP_MESSAGE {"t":"list","on":true,"items":[{"id":"7bdedd337419a3080070ce72","who":"(704) 555-0142","text":"New one","at":1798641973772},{"id":"c8431facbe98e8aed0bcea1f","who":"Test","text":"Answer me from the band","at":1798641869574}]}
+LAUNCH_WATCH_APP null
+SEND_WATCH_APP_MESSAGE {"t":"list","on":true,"items":[{"id":"7bdedd337419a3080070ce72","who":"(704) 555-0142","text":"New one","at":1798641973772},{"id":"a621ae704fe51bccbf8b28d9","who":"(704) 555-0143","text":"Keep me too","at":1798641958584},{"id":"c8431facbe98e8aed0bcea1f","who":"Test","text":"Answer me from the band","at":1798641869574}],"open":"a621ae704fe51bccbf8b28d9","write":true}
+PRESS band
+SEND_WATCH_APP_MESSAGE {"t":"list","on":true,"items":[{"id":"7bdedd337419a3080070ce72","who":"(704) 555-0142","text":"New one","at":1798641973772},{"id":"a621ae704fe51bccbf8b28d9","who":"(704) 555-0143","text":"Keep me too","at":1798641958584},{"id":"c8431facbe98e8aed0bcea1f","who":"Test","text":"Answer me from the band","at":1798641869574}],"open":"a621ae704fe51bccbf8b28d9","write":true}
+== sent texts on the phone (must be two: Yes, on my way and Still answered)
+Row: 0 address=7045550142, type=1, read=0, body=New one
+Row: 1 address=7045550142, type=2, read=1, body=Still answered
+Row: 2 address=7045550143, type=1, read=0, body=Keep me too
+Row: 3 address=7045550143, type=1, read=0, body=Keep me
+Row: 4 address=7045550142, type=1, read=1, body=Dismiss me
+Row: 5 address=7045550123, type=1, read=0, body=Bring the cable
+Row: 6 address=7045550123, type=1, read=0, body=See you at seven?
+Row: 7 address=7045550123, type=2, read=1, body=Yes, on my way
+Row: 8 address=7045550199, type=1, read=0, body=Your verification code is 482913
+Row: 9 address=7045550123, type=1, read=1, body=See you at seven?
