@@ -8,9 +8,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          git clone -q --filter=blob:none https://codeberg.org/Freeyourgadget/Gadgetbridge.git gb && cd gb
-          git fetch -q origin '+refs/pull/*/head:refs/pr/*' || true
-          B=b3cb625dab178d07a29cdb9d4297573deb76fcbf; git fetch -q origin pull/7250/head || true
+          U=https://codeberg.org/Freeyourgadget/Gadgetbridge.git; git config --global http.version HTTP/1.1
+          again() { for t in 1 2 3 4 5 6; do "$@" && return 0; sleep $((t*15)); done; return 1; }
+          git init -q gb && cd gb && git remote add origin $U
+          again git fetch -q --shallow-since=2026-10-20 origin master:refs/remotes/origin/master
+          again git ls-remote origin 'refs/pull/*/head' > ../refs
+          R=$(awk -F/ '$3>=7300{print "+refs/pull/"$3"/head:refs/pr/"$3}' ../refs); echo "$R" | wc -l
+          again git fetch -q --shallow-since=2026-10-20 origin $R || true
+          B=b3cb625dab178d07a29cdb9d4297573deb76fcbf; again git fetch -q --shallow-since=2026-10-20 origin pull/7250/head
           X=app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi; D=app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi; H=app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect
           mkdir ../o; O=$PWD/../o
           git log --format='%h %ad %an %s' --date=short $B..origin/master -- $X $D $H > $O/log.txt
