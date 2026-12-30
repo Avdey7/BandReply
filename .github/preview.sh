@@ -6,13 +6,16 @@ adb install -r phone/app/build/outputs/apk/release/app-release.apk
 adb logcat -c
 adb shell am start -W -n $P/.MainActivity; shot 1-start
 adb shell cmd notification allow_listener $P/$P.Inbox
+# Android 15 hides the text of some notifications from apps like these; the band's owner sees them, so let the test see them too.
+adb shell cmd appops set $P RECEIVE_SENSITIVE_NOTIFICATIONS allow
 adb shell dumpsys deviceidle whitelist +$P
 adb install -r phone/fakebridge/build/outputs/apk/debug/fakebridge-debug.apk
 # A fresh install stays "stopped" and gets no broadcasts until something addresses it directly.
 adb shell am broadcast --include-stopped-packages -a nodomain.freeyourgadget.gadgetbridge.command.LAUNCH_WATCH_APP -n nodomain.freeyourgadget.gadgetbridge/fake.Log
+adb shell cmd appops set nodomain.freeyourgadget.gadgetbridge RECEIVE_SENSITIVE_NOTIFICATIONS allow
+adb shell cmd notification allow_listener nodomain.freeyourgadget.gadgetbridge/fake.Listener; sleep 2
 adb emu sms send 7045550123 "See you at seven?"; sleep 6
 adb emu sms send 7045550199 "Your verification code is 482913"
-adb shell cmd notification allow_listener nodomain.freeyourgadget.gadgetbridge/fake.Listener
 # The first notification of a fresh emulator can take half a minute.
 for i in $(seq 30); do adb shell dumpsys notification --noredact | grep -q 'text=See you at seven' && break; sleep 3; done; sleep 5
 band '{"t":"hi"}'
@@ -43,10 +46,10 @@ band "{\"t\":\"send\",\"id\":\"$ID\",\"n\":\"one\",\"text\":\"Yes, on my way\"}"
 band '{"t":"send","id":"000000","n":"two","text":"To a stranger"}'
 echo "== answers to the band" >> $R; said >> $R
 sleep 4; W() { adb logcat -d -s FAKEWATCH:I | grep FAKEWATCH: | sed 's/.*FAKEWATCH: //'; }; echo "== the band during the reply (nothing may be SHOWn)" >> $R; W >> $R; adb logcat -c; band '{"t":"hi"}'; echo "== list after the reply (no See you at seven)" >> $R; said >> $R
-echo "== after the reply: notifications of that chat (must be 0)" >> $R; adb shell dumpsys notification --noredact | sed -n '/Notification List/,/mArchive/p' | grep -c 'text=.*See you at seven' >> $R
+echo "== after the reply: notifications of that chat (only the code message and the test may be left)" >> $R; adb shell dumpsys notification --noredact | sed -n '/Notification List/,/mArchive/p' | grep -E 'NotificationRecord|text=' | cut -c1-150 >> $R
 adb emu sms send 7045550123 "See you at seven?"; sleep 6; adb emu sms send 7045550123 "Bring the cable"; sleep 6
 diary >> $R; echo "== what the band would show: the text, then after the reply only the two new ones" >> $R; adb logcat -b main -d -s FAKEWATCH:I | grep FAKEWATCH: | sed 's/.*FAKEWATCH: //' >> $R
-sleep 0; band '{"t":"hi"}'; DID=$(said | tail -1 | grep -o '"id":"[0-9a-f]*","who":"(704)' | head -1 | cut -d'"' -f4); band "{\"t\":\"drop\",\"id\":\"$DID\"}"; adb logcat -c; band '{"t":"hi"}'; echo "== list after swiping that chat away (no Bring the cable), its notifications (0)" >> $R; said >> $R; adb shell dumpsys notification --noredact | sed -n '/Notification List/,/mArchive/p' | grep -c 'text=.*Bring the cable' >> $R
+sleep 0; band '{"t":"hi"}'; DID=$(said | tail -1 | grep -o '"id":"[0-9a-f]*","who":"(704)' | head -1 | cut -d'"' -f4); band "{\"t\":\"drop\",\"id\":\"$DID\"}"; adb logcat -c; band '{"t":"hi"}'; echo "== list after swiping that chat away (no Bring the cable), and what is left on the phone" >> $R; said >> $R; adb shell dumpsys notification --noredact | sed -n '/Notification List/,/mArchive/p' | grep -E 'NotificationRecord|text=' | cut -c1-150 >> $R
 echo "== sent texts on the phone (must be exactly one)" >> $R
 adb root > /dev/null; sleep 4; adb shell "content query --uri content://sms --projection address:type:read:body" >> $R 2>&1
 adb shell am start -W -n $P/.MainActivity; shot 2-home
