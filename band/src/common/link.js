@@ -29,14 +29,15 @@ export function open(on) {
     conn.onopen = () => { if (timers.hi) hello(0) }
   } catch (e) { conn = null }
   if (!conn) { on({ t: 'none' }); return }
-  later('hi', 150, () => hello(0))
+  hello(0)
 }
 
+const WAIT = [500, 900, 1500, 3000, 3000, 3000]
 // Первый ответ телефона может занять секунды: приложение там сначала просыпается.
 export function hello(n) {
   if (!conn) { if (tell) tell({ t: 'none' }); return }
-  if (n >= 5) { stop('hi'); if (tell) tell({ t: 'none' }); return }
-  later('hi', n < 2 ? 1200 : 3000, () => hello(n + 1))
+  if (n >= WAIT.length) { stop('hi'); if (tell) tell({ t: 'none' }); return }
+  later('hi', WAIT[n], () => hello(n + 1))
   push({ t: 'hi' })
 }
 export function heard() { stop('hi') }

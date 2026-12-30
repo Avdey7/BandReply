@@ -1,6 +1,5 @@
 // Декодер свайпа для медленного процессора: пути слов посчитаны заранее (gen3.py),
 // а расстояния до точек жеста берутся из маленьких таблиц.
-import { ru, en } from './dict.js'
 const M = 10
 const REC = 10
 const REACH2 = 62 * 62
@@ -9,9 +8,9 @@ export const KH = 316 / 6
 const YS = [27, 75, 132, 180, 237, 285]
 const LANGS = {
   ru: { rows: ['йцукенгшщзх', 'фывапролджэ', 'ячсмитьбю'], offs: [0, 0, 1], kw: 198 / 11, size: 44, box: 38, vowels: 'аеиоуыэюя',
-    abc: 'абвгдежзийклмнопрстуфхцчшщъыьэюя', code: 'abcdefghijklmnopqrstuvwxyzABCDEF', dict: ru },
+    abc: 'абвгдежзийклмнопрстуфхцчшщъыьэюя', code: 'abcdefghijklmnopqrstuvwxyzABCDEF' },
   en: { rows: ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'], offs: [0, 0.5, 1.5], kw: 198 / 10, size: 47, box: 46, vowels: 'aeiou',
-    abc: 'abcdefghijklmnopqrstuvwxyz', code: 'abcdefghijklmnopqrstuvwxyz', dict: en }
+    abc: 'abcdefghijklmnopqrstuvwxyz', code: 'abcdefghijklmnopqrstuvwxyz' }
 }
 // В словаре апострофов нет, возвращаем их при выводе.
 const FIX = { im: "I'm", ill: "I'll", ive: "I've", id: "I'd", dont: "don't", cant: "can't", wont: "won't", didnt: "didn't", doesnt: "doesn't",
@@ -38,8 +37,21 @@ export function layout(lang) {
     }
   })
   if (lang === 'ru') pos[L.code[L.abc.indexOf('ъ')]] = pos[L.code[L.abc.indexOf('ь')]]
-  ready[lang] = { keys: keys, grid: grid, pos: pos, dict: L.dict, abc: L.abc, code: L.code, size: L.size, box: L.box, own: {} }
+  ready[lang] = { keys: keys, grid: grid, pos: pos, dict: null, abc: L.abc, code: L.code, size: L.size, box: L.box, own: {} }
   return ready[lang]
+}
+
+// Словарь лежит отдельным файлом common/ru.txt или en.txt (wordfreq, CC BY-SA 4.0): запуску приложения он не нужен.
+// Строка: первая и последняя буква, записи (частота, длина пути, 8 точек), табуляция, середины слов.
+export function known(lang) { return !!layout(lang).dict }
+export function unpack(lang, text) {
+  const d = {}
+  const rows = text.split('\n')
+  for (let i = 0; i < rows.length; i++) {
+    const t = rows[i].indexOf('\t')
+    if (t > 0) d[rows[i].slice(0, 2)] = [rows[i].slice(2, t), rows[i].slice(t + 1)]
+  }
+  layout(lang).dict = d
 }
 
 export function plain(word) {
@@ -139,7 +151,7 @@ export function decode(lang, path) {
       const key = starts[a].c + ends[b].c
       const base = (starts[a].d + ends[b].d) * (0.25 * M + 1)
       for (let src = 0; src < 2; src++) {
-        const entry = src ? L.own[key] : L.dict[key]
+        const entry = src ? L.own[key] : L.dict && L.dict[key]
         if (!entry) continue
         const geo = entry[0]
         for (let r = 0; r < geo.length; r += REC) {

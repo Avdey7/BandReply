@@ -1,8 +1,8 @@
 <template>
   <!-- Касания ловит один слой на весь экран: координаты сразу совпадают с пикселями экрана. -->
-  <div class="root" @touchstart="onStart" @touchmove="onMove" @touchend="onEnd" @touchcancel="onCancel">
+  <div class="root">
     <!-- @swipe и @longpress глушат системный выход свайпом. Клавиатуре это и нужно, а в списках выходит сам браслет, со своей анимацией. -->
-    <div class="abs kbd" show="{{view === 'kb'}}" @swipe="onSwipe" @longpress="onLong">
+    <div class="abs kbd" if="{{view === 'kb'}}" @touchstart="onStart" @touchmove="onMove" @touchend="onEnd" @touchcancel="onCancel" @swipe="onSwipe" @longpress="onLong">
     <text class="abs top">{{top}}</text>
     <text class="abs name" style="color: {{nameK}};">{{name}}</text>
     <div class="abs line"><text class="abs run" style="left: {{runX}}px; width: {{runW}}px;">{{shown}}</text></div>
@@ -15,13 +15,14 @@
     <div class="abs b b4"><text class="btxt">←</text></div>
     <div class="abs send"><text class="sendtxt">{{sendText}}</text></div>
     </div>
-    <!-- Всё остальное лежит поверх клавиатуры: она уже готова и открывается сразу. -->
-    <div class="abs over" if="{{view !== 'kb'}}">
+    <!-- На экране что-то одно: клавиатура или списки. За движением пальца по списку код не следит, прокруткой занят только браслет. -->
+    <div class="abs over" if="{{view !== 'kb'}}" @touchstart="overStart" @touchend="overEnd" @touchcancel="overCancel">
       <text class="abs head">{{head}}</text>
       <!-- Прокручивает сам браслет: через touchmove и top выходило рывками. -->
       <list class="abs ls" bounces="true" if="{{view === 'list' && cards.length > 0}}">
         <list-item class="li" type="card" for="{{cards}}" ontouchstart="cardDown($idx)" onclick="cardTap($idx)" onswipe="onSwipe()">
           <div class="abs card {{$item.id === out ? 'out' : ''}}">
+            <image class="abs cbg" src="/common/card.png"></image>
             <text class="abs cwho">{{$item.who}}</text>
             <text class="abs cwhen" style="color: {{$item.k}};">{{$item.when}}</text>
             <text class="abs ctext">{{$item.text}}</text>
@@ -31,9 +32,10 @@
       <list class="abs ls" bounces="true" if="{{view === 'set'}}">
         <list-item class="lr" type="row" for="{{rows}}" onclick="rowTap($idx)">
           <div class="abs row">
+            <image class="abs rbg" src="/common/row.png"></image>
             <text class="abs rname">{{$item.name}}</text>
             <text class="abs rnote" style="color: {{$item.k}};">{{$item.note}}</text>
-            <div class="abs sw" if="{{$item.sw}}" style="background-color: {{$item.bg}};"><div class="abs knob" style="left: {{$item.x}}px; background-color: {{$item.kn}};"></div></div>
+            <image class="abs sw" if="{{$item.sw}}" src="{{$item.on ? '/common/on.png' : '/common/off.png'}}"></image>
           </div>
         </list-item>
       </list>
@@ -46,13 +48,13 @@
       <text class="abs hint" if="{{view === 'list' && hint !== ''}}">{{hint}}</text>
       <div class="abs main hbtn" if="{{view === 'list' && hintBtn !== ''}}"><text class="mtxt">{{hintBtn}}</text></div>
       <div class="abs tabs" if="{{view === 'list' || view === 'set'}}">
-        <image class="abs i1" src="{{view === 'list' ? '/common/chat1.png' : '/common/chat0.png'}}"></image>
-        <image class="abs i2" src="{{view === 'set' ? '/common/set1.png' : '/common/set0.png'}}"></image>
-        <text class="abs tl t1" style="color: {{view === 'list' ? '#ffffff' : '#a8abb2'}};">Chats</text>
-        <text class="abs tl t2" style="color: {{view === 'set' ? '#ffffff' : '#a8abb2'}};">Settings</text>
+        <image class="abs i1" src="{{view === 'list' ? '/common/tab_chat_on.png' : '/common/tab_chat.png'}}"></image>
+        <image class="abs i2" src="{{view === 'set' ? '/common/tab_set_on.png' : '/common/tab_set.png'}}"></image>
+        <text class="abs tl t1" style="color: {{view === 'list' ? '#ffffff' : '#999999'}};">Chats</text>
+        <text class="abs tl t2" style="color: {{view === 'set' ? '#ffffff' : '#999999'}};">Settings</text>
       </div>
       <div class="abs main rbtn" if="{{view === 'read'}}"><text class="mtxt">Reply</text></div>
-      <image class="abs ok" if="{{view === 'done'}}" src="/common/done.png"></image>
+      <image class="abs ok" if="{{view === 'done'}}" src="/common/sent.png"></image>
       <text class="abs oktext" if="{{view === 'done'}}">Sent</text>
       <text class="abs okwho" if="{{view === 'done'}}">{{full}}</text>
     </div>
@@ -64,7 +66,8 @@
 import app from '@system.app'
 import vibrator from '@system.vibrator'
 import storage from '@system.storage'
-import { decode, layout, learn, plain, pretty, KH } from '../../common/decoder.js'
+import file from '@system.file'
+import { decode, known, layout, learn, plain, pretty, unpack, KH } from '../../common/decoder.js'
 import { widthOf } from '../../common/width.js'
 import * as link from '../../common/link.js'
 
@@ -81,8 +84,8 @@ const FOOT = 440 // ниже вкладки или главная кнопка
 // Как в самом браслете: серые кнопки с белым текстом. Белый это ещё и «включено», оранжевый только ошибка,
 // жёлтый только у гласных. Всё остальное белое и серое.
 const MAIN = '#ffffff'
-const SOFT = '#a8abb2'
-const VERSION = '0.16.0'
+const SOFT = '#999999'
+const VERSION = '0.17.0'
 const BAD = '#ff9d80'
 const VOWEL = '#ffc94d'
 const DIGITS = '1234567890'.split('').map((c, i) => ({
@@ -135,15 +138,20 @@ export default {
     this.cleared = {} // убранные: номер сообщения и его время, более новое от того же человека покажется
     this.dead = false
     this.own = { ru: {}, en: {} }
-    this.showKeys()
-    this.draw()
-    this.load('own', v => {
-      if (!v || !v.ru || !v.en) return
-      this.own = v
-      learn('ru', v.ru)
-      learn('en', v.en)
+    this.learned = false
+    this.reading = '' // какой словарь сейчас читается
+    this.ready = null // слово, которое ждёт словаря
+    this.stale = false // список из памяти браслета, телефон ещё не ответил
+    this.lastSaved = ''
+    // Сначала то, что видно: прошлый список, пока телефон просыпается. Клавиатуру и словарь готовит write().
+    this.load('last', v => {
+      if (!Array.isArray(v) || this.linked !== null || this.items.length) return
+      this.items = v.filter(x => x && x.id && x.who && x.text)
+      this.stale = this.items.length > 0
+      this.refresh()
     })
-    this.load('lang', v => { if (v === 'en' && !this.path) { this.lang = v; this.showKeys() } })
+    this.load('own', v => { if (v && v.ru && v.en) { this.own = v; this.learned = false } })
+    this.load('lang', v => { if (v === 'en' && this.view !== 'kb') this.lang = v })
     this.load('draft', v => {
       // Черновик помнит, кому он: чужому собеседнику его показывать нельзя.
       if (!v || !Array.isArray(v.words)) return
@@ -152,7 +160,7 @@ export default {
     this.load('exit', v => { this.exit1 = v })
     this.load('set', v => {
       for (const k in this.opt) if (typeof v[k] === 'boolean') this.opt[k] = v[k]
-      if (!this.opt.vowel) this.showKeys()
+      if (this.view === 'kb') this.showKeys()
     })
     link.open(m => this.onPhone(m))
   },
@@ -168,14 +176,18 @@ export default {
     if (m.t === 'list') {
       this.items = (Array.isArray(m.items) ? m.items : []).filter(x => x && x.id && x.who && x.text && !this.old(x))
       this.noAccess = m.on === false
+      this.stale = false
+      this.saveLast()
       this.refresh()
       if (m.open) this.jump(String(m.open), m.write === true)
     } else if (m.t === 'new' && m.item && m.item.id && m.item.who && m.item.text && !this.old(m.item)) {
       this.items = [m.item].concat(this.items.filter(x => x.id !== m.item.id)).slice(0, 6)
+      this.saveLast()
       this.refresh()
       // Без вибрации: о сообщении уже сообщило само уведомление браслета.
     } else if (m.t === 'none') {
       this.linked = false
+      if (this.stale) { this.items = []; this.stale = false } // старое без телефона не показываем: ответить на него нельзя
       this.refresh()
     } else if (this.sending && m.n === this.sending.n) {
       link.answered()
@@ -209,7 +221,12 @@ export default {
     this.cleared[id] = { at: at || 0, tell: tell }
     this.items = this.items.filter(x => x.id !== id || x.at > at)
     if (this.kept && this.kept.id === id) { this.kept = null; this.save('draft', '') }
+    this.saveLast()
     if (tell) link.drop(id)
+  },
+  saveLast() {
+    const s = JSON.stringify(this.items)
+    if (s !== this.lastSaved) { this.lastSaved = s; this.save('last', this.items) }
   },
   sent() {
     this.clear(this.sending.id, this.sending.at, false)
@@ -268,11 +285,13 @@ export default {
     return !(m >= 1) ? 'now' : m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' d'
   },
   showList() {
-    this.rows = []
-    this.cards = this.items.map(x => {
+    if (this.rows.length) this.rows = []
+    const cards = this.items.map(x => {
       const draft = this.kept && this.kept.id === x.id
       return { id: x.id, who: x.who, text: x.text, when: draft ? 'draft' : this.ago(x.at), k: draft ? MAIN : SOFT }
     })
+    // Телефон повторил то же самое: перерисовывать нечего, иначе список дёрнется под пальцем.
+    if (JSON.stringify(cards) !== JSON.stringify(this.cards)) this.cards = cards
     const empty = !this.items.length
     this.hint = !empty ? '' : this.linked === false ? 'No connection to phone' : this.linked === null ? 'Connecting to phone…'
       : this.noAccess ? 'Allow notification access for BandReply on your phone' : 'No new messages'
@@ -282,8 +301,8 @@ export default {
     this.cards = []
     this.hint = ''
     this.hintBtn = ''
-    const sw = (name, on) => ({ name: name, note: on ? 'On' : 'Off', k: on ? MAIN : SOFT, sw: true, bg: on ? MAIN : '#3a3b40', x: on ? 25 : 3, kn: on ? '#1c1d20' : '#a8abb2' })
-    const go = (name, note, k) => ({ name: name, note: note, k: k, sw: false, bg: MAIN, x: 3, kn: MAIN })
+    const sw = (name, on) => ({ name: name, note: on ? 'On' : 'Off', k: on ? MAIN : SOFT, sw: true, on: on })
+    const go = (name, note, k) => ({ name: name, note: note, k: k, sw: false, on: false })
     this.rows = [
       sw('Vibration', this.opt.vibro),
       sw('Vowel color', this.opt.vowel),
@@ -298,7 +317,6 @@ export default {
     if (key) {
       this.opt[key] = !this.opt[key]
       this.save('set', this.opt)
-      if (key === 'vowel') this.showKeys()
       if (key === 'vibro') this.buzz('short')
     } else if (i === 3) this.again()
     else if (i === 4) { this.write(null); return }
@@ -357,6 +375,26 @@ export default {
     this.cards = []
     this.rows = []
     this.view = 'kb'
+    this.overCancel()
+    setTimeout(() => this.prepare(), 80) // сначала клавиатура на экране, потом словарь
+  },
+  prepare(done) {
+    if (this.dead) return
+    if (!this.learned) { this.learned = true; learn('ru', this.own.ru); learn('en', this.own.en) }
+    const lang = this.lang
+    if (known(lang)) { if (done) done(); return }
+    if (done) this.ready = done
+    if (this.reading === lang) return
+    this.reading = lang
+    const end = text => {
+      if (this.reading === lang) this.reading = ''
+      if (this.dead) return
+      if (text) unpack(lang, text)
+      const f = this.ready
+      this.ready = null
+      if (f) f()
+    }
+    try { file.readText({ uri: '/common/' + lang + '.txt', success: r => end(r && r.text), fail: () => end('') }) } catch (e) { end('') }
   },
   // На шаг назад: из ответа и чтения к списку, из списка наружу.
   back() {
@@ -545,7 +583,7 @@ export default {
   },
 
   onStart(e) {
-    if (this.view === 'kb') this.hold(e)
+    this.hold(e)
     this.stopHold()
     const p = this.point(e)
     if (!p) return
@@ -554,10 +592,7 @@ export default {
     this.drag = null
     this.from = null
     this.last = p
-    if (this.view !== 'kb') {
-      this.touch = { x: p.x, y: p.y, view: this.view, at: Date.now() }
-      return
-    }
+    if (this.view !== 'kb') return
     if (p.y >= 34 && p.y < 80 && !this.sending) { this.drag = { x: p.x, y: p.y, from: this.runX, moved: false, at: Date.now() }; return }
     if (this.sending || (this.finished && this.to)) { this.from = p; return } // пока ответ в пути, текст не меняется
     if (p.y >= TOP && p.y < TOP + HEIGHT) {
@@ -576,6 +611,22 @@ export default {
     this.steps = 0
     if (this.area === 'del') this.timer = setTimeout(() => this.eraseMore(), HOLD)
   },
+
+  // Списки: важны только начало и конец касания, всё между ними делает браслет.
+  overStart(e) {
+    const p = this.point(e)
+    if (p && this.view !== 'kb') this.touch = { x: p.x, y: p.y, view: this.view, at: Date.now() }
+  },
+  overEnd(e) {
+    const p = this.touch
+    const t = e && e.changedTouches && e.changedTouches[0]
+    this.touch = null
+    this.lastKb = Date.now()
+    if (p && t) this.overTouch(p, this.point({ changedTouches: [t] }) || p)
+    this.flush()
+  },
+  overCancel() { this.touch = null; this.flush() },
+  flush() { this.wait.splice(0).forEach(m => this.onPhone(m)) },
 
   stopHold() {
     if (this.timer) { clearTimeout(this.timer); this.timer = null }
@@ -605,11 +656,10 @@ export default {
   },
 
   onMove(e) {
-    if (this.view === 'kb') this.hold(e)
+    this.hold(e)
     const p = this.point(e)
     if (!p) return
     this.last = p
-    if (this.touch) return
     if (this.drag) {
       if (Math.abs(p.x - this.drag.x) > 8) this.drag.moved = true
       if (this.drag.moved) this.moveLine(this.drag.from + p.x - this.drag.x)
@@ -628,14 +678,6 @@ export default {
 
   onEnd() {
     this.stopHold()
-    if (this.touch) {
-      const p = this.touch
-      this.touch = null
-      this.lastKb = Date.now()
-      this.overTouch(p, this.last)
-      this.wait.splice(0).forEach(m => this.onPhone(m))
-      return
-    }
     if (this.drag) {
       const d = this.drag
       this.drag = null
@@ -658,8 +700,6 @@ export default {
 
   onCancel() {
     this.stopHold()
-    this.touch = null
-    this.wait.splice(0).forEach(m => this.onPhone(m))
     this.drag = null
     if (this.path) this.finishPath()
     this.area = null
@@ -674,7 +714,7 @@ export default {
     if (this.to && this.name !== this.to.who) { this.name = this.to.who; this.nameK = SOFT; this.sendText = 'Send' }
   },
 
-  finishPath() {
+  finishPath(tried) {
     const p = this.path
     this.path = null
     this.lastKb = Date.now()
@@ -698,8 +738,17 @@ export default {
       this.alts = []
     } else {
       this.tapping = false
+      if (!known(this.lang) && !tried) {
+        // Первое слово оказалось быстрее словаря: разберём его, как только словарь прочитан.
+        const lang = this.lang
+        this.prepare(() => { if (this.view === 'kb' && this.lang === lang && !this.path) { this.path = p; this.finishPath(true) } })
+        return
+      }
       this.alts = decode(this.lang, p).map(w => pretty(w, this.lang))
-      if (!this.alts.length) { this.name = ''; this.top = '?'; return }
+      if (!this.alts.length) {
+        if (known(this.lang)) { this.name = ''; this.top = '?' } else { this.name = 'No dictionary'; this.nameK = BAD }
+        return
+      }
       this.words.push(this.alts[0])
       this.buzz('short')
     }
@@ -743,6 +792,7 @@ export default {
       this.lang = this.lang === 'ru' ? 'en' : 'ru'
       this.showKeys()
       this.save('lang', this.lang)
+      this.prepare()
       return
     }
     if (n < 0) return
@@ -782,6 +832,7 @@ export default {
 
   // Отправленные слова запоминаем: новые начинают угадываться, частые поднимаются выше.
   remember() {
+    this.prepare()
     const used = {}
     this.words.forEach(x => {
       const w = plain(x)
@@ -842,20 +893,21 @@ export default {
 .lr { width: 212px; height: 88px; }
 .lt { width: 212px; }
 .head { left: 34px; top: 24px; width: 144px; height: 36px; font-size: 25px; font-weight: bold; color: #ffffff; text-align: center; lines: 1; text-overflow: ellipsis; }
-.card { left: 6px; top: 0px; width: 200px; height: 114px; border-radius: 24px; background-color: #1c1d20; }
+.card { left: 6px; top: 0px; width: 200px; height: 114px; }
+.cbg { left: 0px; top: 0px; width: 200px; height: 114px; }
 .out { animation-name: out; animation-duration: 180ms; animation-timing-function: ease-in; animation-fill-mode: forwards; }
 @keyframes out { from { transform: translateX(0px); } to { transform: translateX(-212px); } }
 .cwho { left: 14px; top: 8px; width: 112px; height: 32px; font-size: 23px; font-weight: bold; color: #ffffff; lines: 1; text-overflow: ellipsis; }
 .cwhen { left: 124px; top: 12px; width: 64px; height: 26px; font-size: 18px; text-align: right; lines: 1; }
-.ctext { left: 14px; top: 42px; width: 172px; height: 64px; font-size: 23px; line-height: 31px; color: #e2e3e6; lines: 2; text-overflow: ellipsis; }
-.row { left: 6px; top: 0px; width: 200px; height: 80px; border-radius: 24px; background-color: #1c1d20; }
+.ctext { left: 14px; top: 42px; width: 172px; height: 64px; font-size: 23px; line-height: 31px; color: #ffffff; lines: 2; text-overflow: ellipsis; }
+.row { left: 6px; top: 0px; width: 200px; height: 80px; }
+.rbg { left: 0px; top: 0px; width: 200px; height: 80px; }
 .rname { left: 14px; top: 11px; width: 176px; height: 30px; line-height: 30px; font-size: 21px; font-weight: bold; color: #ffffff; lines: 1; }
 .rnote { left: 14px; top: 43px; width: 180px; height: 26px; font-size: 18px; lines: 1; }
-.sw { left: 136px; top: 41px; width: 50px; height: 28px; border-radius: 14px; }
-.knob { top: 3px; width: 22px; height: 22px; border-radius: 11px; }
+.sw { left: 136px; top: 41px; width: 50px; height: 28px; }
 .hint { left: 20px; top: 180px; width: 172px; height: 134px; font-size: 24px; line-height: 33px; color: #ffffff; text-align: center; }
 .full { left: 14px; top: 0px; width: 186px; font-size: 25px; line-height: 34px; color: #ffffff; }
-.main { width: 148px; height: 56px; border-radius: 28px; background-color: #292a2e; align-items: center; justify-content: center; }
+.main { width: 148px; height: 56px; border-radius: 28px; background-color: #262626; align-items: center; justify-content: center; }
 .mtxt { width: 148px; height: 34px; line-height: 34px; font-size: 24px; font-weight: bold; color: #ffffff; text-align: center; }
 .hbtn { left: 32px; top: 324px; }
 .rbtn { left: 32px; top: 448px; }
@@ -867,19 +919,19 @@ export default {
 .t2 { left: 100px; }
 .ok { left: 58px; top: 150px; width: 96px; height: 96px; }
 .oktext { left: 16px; top: 262px; width: 180px; height: 38px; font-size: 27px; font-weight: bold; color: #ffffff; text-align: center; }
-.okwho { left: 26px; top: 304px; width: 160px; height: 34px; font-size: 22px; color: #a8abb2; text-align: center; lines: 1; text-overflow: ellipsis; }
+.okwho { left: 26px; top: 304px; width: 160px; height: 34px; font-size: 22px; color: #999999; text-align: center; lines: 1; text-overflow: ellipsis; }
 .line { left: 27px; top: 38px; width: 158px; height: 42px; }
 .run { top: 0px; height: 42px; font-size: 28px; color: #ffffff; lines: 1; }
 .more { top: 37px; width: 13px; height: 42px; font-size: 28px; color: #ffffff; text-align: center; }
 .m1 { left: 14px; }
 .m2 { left: 185px; }
 .key { text-align: center; }
-.b { top: 405px; width: 45px; height: 46px; border-radius: 14px; background-color: #292a2e; align-items: center; justify-content: center; }
+.b { top: 405px; width: 45px; height: 46px; border-radius: 14px; background-color: #262626; align-items: center; justify-content: center; }
 .b1 { left: 10px; }
 .b2 { left: 59px; }
 .b3 { left: 108px; }
 .b4 { left: 157px; }
 .btxt { width: 45px; height: 30px; font-size: 20px; color: #ffffff; text-align: center; }
-.send { left: 44px; top: 455px; width: 124px; height: 50px; border-radius: 25px; background-color: #292a2e; align-items: center; justify-content: center; }
+.send { left: 44px; top: 455px; width: 124px; height: 50px; border-radius: 25px; background-color: #262626; align-items: center; justify-content: center; }
 .sendtxt { width: 124px; height: 30px; font-size: 21px; font-weight: bold; color: #ffffff; text-align: center; }
 </style>

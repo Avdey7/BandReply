@@ -1,11 +1,11 @@
 {
   "package": "com.avdey.bandreply",
   "name": "Reply",
-  "versionName": "0.16.0",
-  "versionCode": 21,
+  "versionName": "0.17.0",
+  "versionCode": 22,
   "minPlatformVersion": 1200,
   "minAPILevel": 1,
-  "icon": "/common/logo.png",
+  "icon": "/common/app.png",
   "deviceTypeList": [
     "watch"
   ],
@@ -21,6 +21,9 @@
     },
     {
       "name": "system.interconnect"
+    },
+    {
+      "name": "system.file"
     }
   ],
   "config": {

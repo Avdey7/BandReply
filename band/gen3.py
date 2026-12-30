@@ -54,7 +54,8 @@ for w in list(te)+'okay ok yep nope thanks thx tomorrow tonight rehearsal church
     if len(w)>1: en[w]=max(56,en.get(w,0))
 ew=sorted(en.items(),key=lambda t:-t[1])[:3300]
 PR=layout(['йцукенгшщзх','фывапролджэ','ячсмитьбю'],[0,0,1],198/11);PR['ъ']=PR['ь'];PE=layout(['qwertyuiop','asdfghjkl','zxcvbnm'],[0,.5,1.5],198/10)
-open('src/common/dict.js','w').write('// Частоты слов: wordfreq (CC BY-SA 4.0). Запись: частота, длина пути, 8 точек пути.\nexport const ru = '+build(rw,PR,dict(zip(RU,AS)))+'\nexport const en = '+build(ew,PE,{c:c for c in 'abcdefghijklmnopqrstuvwxyz'})+'\n')
+# Для браслета словарь хранится одной строкой на язык: после gen3.py запустить node pack.mjs (пишет src/common/ru.txt и en.txt)
+open('dict16.mjs','w').write('// Частоты слов: wordfreq (CC BY-SA 4.0). Запись: частота, длина пути, 8 точек пути.\nexport const ru = '+build(rw,PR,dict(zip(RU,AS)))+'\nexport const en = '+build(ew,PE,{c:c for c in 'abcdefghijklmnopqrstuvwxyz'})+'\n')
 from PIL import ImageFont
 import subprocess
 f=ImageFont.truetype(subprocess.run("fc-match -f '%{file}' 'Noto Sans:lang=ru'",shell=True,capture_output=True,text=True).stdout,1000)
