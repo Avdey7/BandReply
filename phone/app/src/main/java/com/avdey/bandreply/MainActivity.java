@@ -219,7 +219,9 @@ public final class MainActivity extends Activity {
         w.setThumbTintList(new ColorStateList(states, new int[] {getColor(R.color.card), getColor(R.color.soft)}));
         w.setChecked(Bridge.prefs(this).getBoolean(key, key.equals("done")));
         w.setOnCheckedChangeListener((v, on) -> { Bridge.prefs(this).edit().putBoolean(key, on).apply(); Inbox.reload(); });
-        into.addView(w, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = into.getChildCount() == 0 ? 0 : dp(16);
+        into.addView(w, p);
     }
 
     private Drawable track() {
@@ -228,9 +230,10 @@ public final class MainActivity extends Activity {
         return g;
     }
     private Drawable thumb() {
-        GradientDrawable g = shape(R.color.ink, 12);
-        g.setSize(dp(24), dp(24));
-        return new android.graphics.drawable.InsetDrawable(g, dp(3));
+        GradientDrawable g = shape(R.color.ink, 15);
+        g.setSize(dp(30), dp(30));
+        g.setStroke(dp(6), android.graphics.Color.TRANSPARENT);   // keeps the knob 3 dp inside the track
+        return g;
     }
 
     private TextView text(LinearLayout into, String s, int size, boolean bold, int color, int top) {
