@@ -808,11 +808,11 @@ export default {
 .hbtn { left: 32px; top: 324px; }
 .rbtn { left: 32px; top: 448px; }
 .tabs { left: 0px; top: 440px; width: 212px; height: 80px; }
-.i1 { left: 54px; top: 8px; width: 30px; height: 30px; }
-.i2 { left: 128px; top: 8px; width: 30px; height: 30px; }
-.tl { top: 38px; width: 66px; height: 26px; font-size: 18px; text-align: center; }
-.t1 { left: 36px; }
-.t2 { left: 110px; }
+.i1 { left: 53px; top: 6px; width: 30px; height: 30px; }
+.i2 { left: 125px; top: 6px; width: 30px; height: 30px; }
+.tl { top: 36px; width: 80px; height: 26px; font-size: 17px; text-align: center; }
+.t1 { left: 28px; }
+.t2 { left: 100px; }
 .ok { left: 58px; top: 150px; width: 96px; height: 96px; }
 .oktext { left: 16px; top: 262px; width: 180px; height: 38px; font-size: 27px; font-weight: bold; color: #ffffff; text-align: center; }
 .okwho { left: 26px; top: 304px; width: 160px; height: 34px; font-size: 22px; color: #b4c0be; text-align: center; lines: 1; text-overflow: ellipsis; }
