@@ -1,0 +1,3608 @@
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/XiaomiCoordinator.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/XiaomiCoordinator.java
+index 74f7656a..ab068d12 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/XiaomiCoordinator.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/XiaomiCoordinator.java
+@@ -107,8 +107,8 @@ public abstract class XiaomiCoordinator extends AbstractBLEDeviceCoordinator {
+ 
+     @NonNull
+     @Override
+-    public Class<? extends DeviceSupport> getDeviceSupportClass(@NonNull final GBDevice device) {
+-        return XiaomiSupport.class;
++    public DeviceSupport createDeviceSupport(@NonNull final GBDevice device) {
++        return new XiaomiSupport();
+     }
+ 
+     @Override
+@@ -214,7 +214,7 @@ public abstract class XiaomiCoordinator extends AbstractBLEDeviceCoordinator {
+     @Nullable
+     @Override
+     public ActivitySummaryParser getActivitySummaryParser(@NonNull final GBDevice device, final Context context) {
+-        return new WorkoutSummaryParser();
++        return new WorkoutSummaryParser(context);
+     }
+ 
+     @Nullable
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/XiaomiSettingsCustomizer.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/XiaomiSettingsCustomizer.java
+index 057d0de7..504e9090 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/XiaomiSettingsCustomizer.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/XiaomiSettingsCustomizer.java
+@@ -270,7 +270,7 @@ public class XiaomiSettingsCustomizer implements DeviceSpecificSettingsCustomize
+ 
+         XiaomiActivityFileFetcher.registerActivityFile(device, fileId, activityFile);
+ 
+-        final XiaomiActivityParser activityParser = XiaomiActivityParser.create(fileId);
++        final XiaomiActivityParser activityParser = XiaomiActivityParser.create(fileId, context);
+         if (activityParser == null) {
+             LOG.warn("Failed to find parser for {}", fileId);
+             return;
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchCardActions.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchCardActions.kt
+new file mode 100644
+index 00000000..ff118e50
+--- /dev/null
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchCardActions.kt
+@@ -0,0 +1,214 @@
++package nodomain.freeyourgadget.gadgetbridge.devices.xiaomi.magic_touch
++
++import nodomain.freeyourgadget.gadgetbridge.GBApplication
++import nodomain.freeyourgadget.gadgetbridge.R
++import nodomain.freeyourgadget.gadgetbridge.devices.DeviceCardAction
++import nodomain.freeyourgadget.gadgetbridge.devices.deviceCardAction
++import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice
++import nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.magic_touch.MagicTouchJj02Support
++import androidx.core.content.edit
++import nodomain.freeyourgadget.gadgetbridge.devices.xiaomi.magic_touch.MagicTouchMiotSpec.PID_TARGET_TIME_MAX
++import nodomain.freeyourgadget.gadgetbridge.devices.xiaomi.magic_touch.MagicTouchMiotSpec.PID_TARGET_TIME_MIN
++
++private fun prefsOf(device: GBDevice) =
++    GBApplication.getDeviceSpecificSharedPrefs(device.address)
++
++/**
++ * Resolves the [R.array] label whose matching value is stored under [prefKey],
++ * so card labels never hardcode the value -> name mapping.
++ */
++private fun prefLabel(
++    context: android.content.Context,
++    prefs: android.content.SharedPreferences,
++    prefKey: String,
++    entriesRes: Int,
++    valuesRes: Int,
++): String? {
++    val value = prefs.getString(prefKey, null) ?: return null
++    val index = context.resources.getStringArray(valuesRes).indexOf(value)
++    if (index < 0) {
++        return null
++    }
++    return context.resources.getStringArray(entriesRes).getOrNull(index)
++}
++
++private fun isPowerOn(device: GBDevice): Boolean =
++    prefsOf(device).getBoolean(MagicTouchJj02Support.PREF_POWER, false)
++
++private fun callConfig(device: GBDevice, key: String) {
++    GBApplication.deviceService(device)?.onSendConfiguration(key)
++}
++
++fun magicTouchCustomActions(): List<DeviceCardAction> = listOf(
++    deviceCardAction {
++        id = "magic_touch_power"
++        icon = { R.drawable.ic_power_settings_new }
++        description = { _, context -> context.getString(R.string.magic_touch_jj02_power_title) }
++        label = { device, context ->
++            val on = prefsOf(device).getBoolean(MagicTouchJj02Support.PREF_POWER, false)
++            context.getString(if (on) R.string.on else R.string.off)
++        }
++        isVisible = { it.isInitialized }
++        onClick = { device, _ ->
++            val cur = prefsOf(device).getBoolean(MagicTouchJj02Support.PREF_POWER, false)
++            prefsOf(device).edit { putBoolean(MagicTouchJj02Support.PREF_POWER, !cur) }
++            callConfig(device, "power")
++        }
++    },
++    deviceCardAction {
++        id = "magic_touch_mode"
++        icon = { R.drawable.ic_mode_fan }
++        description = { _, context -> context.getString(R.string.magic_touch_jj02_mode_title) }
++        label = { device, context ->
++            prefLabel(
++                context,
++                prefsOf(device),
++                MagicTouchJj02Support.PREF_MODE,
++                R.array.magic_touch_jj02_mode_entries,
++                R.array.magic_touch_jj02_mode_values,
++            ) ?: "?"
++        }
++        isVisible = { it.isInitialized && isPowerOn(it) }
++        onClick = { device, context ->
++            val activity = context as? android.app.Activity
++            if (activity == null) {
++                val cur = prefsOf(device).getString(MagicTouchJj02Support.PREF_MODE, "1")?.toIntOrNull() ?: 1
++                val next = if (cur >= 4) 1 else cur + 1
++                prefsOf(device).edit { putString(MagicTouchJj02Support.PREF_MODE, next.toString()) }
++                callConfig(device, "mode")
++            } else {
++                val names = context.resources.getStringArray(R.array.magic_touch_jj02_mode_entries)
++                val values = context.resources.getStringArray(R.array.magic_touch_jj02_mode_values)
++                val cur = prefsOf(device).getString(MagicTouchJj02Support.PREF_MODE, "1")
++                val checked = values.indexOf(cur).takeIf { it >= 0 } ?: 0
++                android.app.AlertDialog.Builder(activity)
++                    .setTitle(R.string.magic_touch_jj02_mode_title)
++                    .setSingleChoiceItems(names, checked) { dialog, which ->
++                        prefsOf(device).edit {
++                            putString(MagicTouchJj02Support.PREF_MODE, values[which])
++                        }
++                        callConfig(device, "mode")
++                        dialog.dismiss()
++                    }
++                    .show()
++            }
++        }
++    },
++    deviceCardAction {
++        id = "magic_touch_heating"
++        icon = { R.drawable.ic_mode_heat }
++        description = { _, context -> context.getString(R.string.magic_touch_jj02_heating_title) }
++        label = { device, context ->
++            val on = prefsOf(device).getBoolean(MagicTouchJj02Support.PREF_HEATING, false)
++            if (!on) {
++                context.getString(R.string.off)
++            } else {
++                val level = prefLabel(
++                    context,
++                    prefsOf(device),
++                    MagicTouchJj02Support.PREF_HEAT_LEVEL,
++                    R.array.magic_touch_jj02_heat_level_entries,
++                    R.array.magic_touch_jj02_heat_level_values,
++                )
++                if (level != null) "On $level" else context.getString(R.string.on)
++            }
++        }
++        isVisible = { it.isInitialized && isPowerOn(it) }
++        onClick = { device, context ->
++            val activity = context as? android.app.Activity
++            if (activity == null) {
++                val cur = prefsOf(device).getBoolean(MagicTouchJj02Support.PREF_HEATING, false)
++                prefsOf(device).edit { putBoolean(MagicTouchJj02Support.PREF_HEATING, !cur) }
++                callConfig(device, "heat")
++            } else {
++                val levels = context.resources.getStringArray(R.array.magic_touch_jj02_heat_level_entries)
++                val levelValues = context.resources.getStringArray(R.array.magic_touch_jj02_heat_level_values)
++                val items = arrayOf(context.getString(R.string.off)) + levels
++                val prefs = prefsOf(device)
++                val heatingOn = prefs.getBoolean(MagicTouchJj02Support.PREF_HEATING, false)
++                val level = prefs.getString(MagicTouchJj02Support.PREF_HEAT_LEVEL, levelValues.first())
++                val checked = if (!heatingOn) {
++                    0
++                } else {
++                    levelValues.indexOf(level).takeIf { it >= 0 }?.plus(1) ?: 1
++                }
++                android.app.AlertDialog.Builder(activity)
++                    .setTitle(R.string.magic_touch_jj02_heating_title)
++                    .setSingleChoiceItems(items, checked) { dialog, which ->
++                        if (which == 0) {
++                            prefs.edit { putBoolean(MagicTouchJj02Support.PREF_HEATING, false) }
++                        } else {
++                            prefs.edit {
++                                putBoolean(MagicTouchJj02Support.PREF_HEATING, true)
++                                    .putString(MagicTouchJj02Support.PREF_HEAT_LEVEL, levelValues[which - 1])}
++                        }
++                        callConfig(device, "heat")
++                        dialog.dismiss()
++                    }
++                    .show()
++            }
++        }
++    },
++    deviceCardAction {
++        id = "magic_touch_timer"
++        icon = { R.drawable.ic_timer }
++        description = { _, context -> context.getString(R.string.magic_touch_jj02_timer_title) }
++        label = { device, context ->
++            val minutes = prefsOf(device).getString(MagicTouchJj02Support.PREF_TIMER, "15")?.toIntOrNull() ?: 15
++            context.getString(R.string.num_min, minutes)
++        }
++        isVisible = { it.isInitialized && isPowerOn(it) }
++        onClick = { device, context ->
++            val cur = (prefsOf(device).getString(MagicTouchJj02Support.PREF_TIMER, "15")?.toIntOrNull() ?: 15)
++                .coerceIn(PID_TARGET_TIME_MIN, PID_TARGET_TIME_MAX)
++            val activity = context as? android.app.Activity
++            if (activity == null) {
++                val next = if (cur >= PID_TARGET_TIME_MAX) PID_TARGET_TIME_MIN else cur + 1
++                prefsOf(device).edit {
++                    putString(MagicTouchJj02Support.PREF_TIMER, next.toString())
++                }
++                callConfig(device, "timer")
++            } else {
++                val density = activity.resources.displayMetrics.density
++                val pad = (24 * density).toInt()
++                val valueView = android.widget.TextView(activity).apply {
++                    text = activity.getString(R.string.num_min, cur)
++                    textSize = 16f
++                }
++                val seekBar = android.widget.SeekBar(activity).apply {
++                    max = PID_TARGET_TIME_MAX - PID_TARGET_TIME_MIN
++                    progress = cur - PID_TARGET_TIME_MIN
++                    setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
++                        override fun onProgressChanged(bar: android.widget.SeekBar, value: Int, fromUser: Boolean) {
++                            valueView.text = activity.getString(R.string.num_min,
++                                value + PID_TARGET_TIME_MIN
++                            )
++                        }
++
++                        override fun onStartTrackingTouch(bar: android.widget.SeekBar) {}
++
++                        override fun onStopTrackingTouch(bar: android.widget.SeekBar) {}
++                    })
++                }
++                val container = android.widget.LinearLayout(activity).apply {
++                    orientation = android.widget.LinearLayout.VERTICAL
++                    setPadding(pad, (pad / 2), pad, 0)
++                    addView(valueView)
++                    addView(seekBar)
++                }
++                android.app.AlertDialog.Builder(activity)
++                    .setTitle(R.string.magic_touch_jj02_timer_title)
++                    .setView(container)
++                    .setPositiveButton(android.R.string.ok) { _, _ ->
++                        val minutes = seekBar.progress + PID_TARGET_TIME_MIN
++                        prefsOf(device).edit {
++                            putString(MagicTouchJj02Support.PREF_TIMER, minutes.toString())
++                        }
++                        callConfig(device, "timer")
++                    }
++                    .setNegativeButton(android.R.string.cancel, null)
++                    .show()
++            }
++        }
++    },
++)
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchJj02Coordinator.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchJj02Coordinator.kt
+new file mode 100644
+index 00000000..dd18fc6c
+--- /dev/null
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchJj02Coordinator.kt
+@@ -0,0 +1,119 @@
++/*  Copyright (C) 2026 Francesco Colasuonno
++
++    This file is part of Gadgetbridge.
++
++    Gadgetbridge is free software: you can redistribute it and/or modify
++    it under the terms of the GNU Affero General Public License as published
++    by the Free Software Foundation, either version 3 of the License, or
++    (at your option) any later version.
++
++    Gadgetbridge is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU Affero General Public License for more details.
++
++    You should have received a copy of the GNU Affero General Public License
++    along with this program.  If not, see <http://www.gnu.org/licenses/>. */
++package nodomain.freeyourgadget.gadgetbridge.devices.xiaomi.magic_touch
++
++import nodomain.freeyourgadget.gadgetbridge.R
++import nodomain.freeyourgadget.gadgetbridge.activities.devicesettings.DeviceSpecificSettingsCustomizer
++import nodomain.freeyourgadget.gadgetbridge.activities.devicesettings.dsl.DeviceSettingsSpec
++import nodomain.freeyourgadget.gadgetbridge.activities.devicesettings.dsl.deviceSettings
++import nodomain.freeyourgadget.gadgetbridge.devices.AbstractBLEDeviceCoordinator
++import nodomain.freeyourgadget.gadgetbridge.devices.DeviceCardAction
++import nodomain.freeyourgadget.gadgetbridge.devices.DeviceCoordinator
++import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice
++import nodomain.freeyourgadget.gadgetbridge.service.DeviceSupport
++import nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.magic_touch.MagicTouchJj02Support
++import java.util.regex.Pattern
++
++/**
++ * Mijia Smart Neck and Shoulder Massager (xiaomi.magic_touch.jj02).
++ *
++ * The device advertises as `xiaomi.magic_touch.jj02` and speaks Xiaomi BLE
++ * StandardAuth + encrypted miot (see [MagicTouchMiotSpec]). Login needs the
++ * 12-byte Mi Home cloud token (device settings); afterwards power, mode, heat,
++ * timer and battery all work over the encrypted channel.
++ */
++class MagicTouchJj02Coordinator : AbstractBLEDeviceCoordinator() {
++    override fun getSupportedDeviceName(): Pattern = Pattern.compile("^xiaomi\\.magic_touch\\.jj02.*")
++
++    override fun getDeviceNameResource(): Int = R.string.devicetype_magic_touch_jj02
++
++    override fun getManufacturer(): String = "Xiaomi"
++
++    override fun getBondingStyle(): Int {
++        // No bonding: the vendor app never pairs (zero SMP packets in captures)
++        // and the device rejects pairing attempts. All writes are commands
++        // (write-without-response), like the vendor app.
++        return BONDING_STYLE_NONE
++    }
++
++    override fun isExperimental(): Boolean = true
++
++    override fun getDeviceKind(device: GBDevice): DeviceCoordinator.DeviceKind =
++        DeviceCoordinator.DeviceKind.UNKNOWN
++
++    override fun createDeviceSupport(device: GBDevice): DeviceSupport =
++        MagicTouchJj02Support()
++
++    override fun getCustomActions(): List<DeviceCardAction> = magicTouchCustomActions()
++
++    override fun addBatteryPollingSettings(): Boolean {
++        // The battery level only arrives during charge/unplug otherwise.
++        return true
++    }
++
++    override fun getDeviceSpecificSettingsCustomizer(device: GBDevice): DeviceSpecificSettingsCustomizer {
++        return MagicTouchSettingsCustomizer(device)
++    }
++
++    override fun requiresAuthKey(): Boolean {
++        // 12-byte Mi Home cloud token, entered at discovery or later in settings.
++        return true
++    }
++
++    override fun validateAuthKey(authKey: String): Boolean {
++        // 12-byte Mi Home cloud token (optionally `0x`-prefixed hex).
++        return parseCloudToken(authKey) != null
++    }
++
++    override fun getSupportedDeviceSpecificAuthenticationSettings(): IntArray =
++        intArrayOf(R.xml.devicesettings_magic_touch_jj02_pairingkey)
++
++    override fun getDeviceSettings(device: GBDevice): DeviceSettingsSpec = deviceSettings {
++        // The on-device MiOT customName property (siid 4 piid 11), not the
++        // Bluetooth name: the massager advertises read-only as
++        // `xiaomi.magic_touch.jj02`, so the standard deviceName() does not
++        // apply here.
++        text(
++            key = MagicTouchJj02Support.PREF_CUSTOM_NAME,
++            title = R.string.magic_touch_custom_name_title,
++            summary = R.string.magic_touch_custom_name_summary,
++            maxLength = 32,
++        )
++        list(
++            key = MagicTouchJj02Support.PREF_DEFAULT_MODE,
++            title = R.string.magic_touch_default_mode_title,
++            entriesRes = R.array.magic_touch_jj02_mode_entries,
++            entryValuesRes = R.array.magic_touch_jj02_mode_values,
++            defaultValue = "1",
++        )
++        switchSetting(
++            key = MagicTouchJj02Support.PREF_BEEP,
++            title = R.string.magic_touch_beep_title,
++            summary = R.string.magic_touch_beep_summary,
++            defaultValue = true,
++        )
++        list(
++            key = MagicTouchJj02Support.PREF_HEAD_INIT,
++            title = R.string.magic_touch_head_init_title,
++            entriesRes = R.array.magic_touch_jj02_head_init_entries,
++            entryValuesRes = R.array.magic_touch_jj02_head_init_values,
++            defaultValue = "1",
++        )
++    }
++
++    override fun getDefaultIconResource(): Int = R.drawable.ic_device_scannable
++}
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchMiotSpec.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchMiotSpec.java
+new file mode 100644
+index 00000000..a6147bae
+--- /dev/null
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchMiotSpec.java
+@@ -0,0 +1,54 @@
++/*  Copyright (C) 2026 Francesco Colasuonno
++
++    This file is part of Gadgetbridge.
++
++    Gadgetbridge is free software: you can redistribute it and/or modify
++    it under the terms of the GNU Affero General Public License as published
++    by the Free Software Foundation, either version 3 of the License, or
++    (at your option) any later version.
++
++    Gadgetbridge is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU Affero General Public License for more details.
++
++    You should have received a copy of the GNU Affero General Public License
++    along with this program.  If not, see <http://www.gnu.org/licenses/>. */
++package nodomain.freeyourgadget.gadgetbridge.devices.xiaomi.magic_touch;
++
++/**
++ * miot-spec identifiers for {@code xiaomi.magic_touch.jj02}
++ * (urn:miot-spec-v2:device:massager:0000A083:xiaomi-jj02:1).
++ *
++ * <p>Source: https://home.miot-spec.com/spec/xiaomi.magic_touch.jj02
++ * Service ids (siid) are the numbers after '#', property ids (piid) likewise.
++ */
++public final class MagicTouchMiotSpec {
++    private MagicTouchMiotSpec() {
++    }
++
++    // Services
++    public static final int SIID_MASSAGER = 2;
++    public static final int SIID_BATTERY = 5;
++    public static final int SIID_MASSAGER_CONTROL = 4;
++
++    // massager (siid 2) properties
++    public static final int PID_STATUS = 2; // 0 off, 1 on, 2 charging
++    public static final int PID_BATTERY_LEVEL = 1003; // 0-100, read/notify
++
++    // massager-control (siid 4) properties
++    public static final int PID_MODE = 1; // 1 gentle, 2 relax, 3 stress relief, 4 custom
++    public static final int PID_DEFAULT_MODE = 2;
++    public static final int PID_TARGET_TIME = 3; // minutes
++    public static final int PID_TARGET_TIME_MIN = 2;
++    public static final int PID_TARGET_TIME_MAX = 20;
++    public static final int PID_COUNTDOWN = 4; // minutes, 2-20
++    public static final int PID_HEATING = 5; // bool
++    public static final int PID_HEAT_LEVEL = 6; // 1 = 40C, 2 = 45C
++    public static final int PID_DEFAULT_HEAT_MODE = 7; // 0 off, 1 = 40C, 2 = 45C
++    public static final int PID_DEFAULT_BEEP_MODE = 8; // bool
++    public static final int PID_MASSAGE_MANIPULATION = 9; // string (custom program)
++    public static final int PID_ON = 10; // 0 off, 1 on, 2 charge, 3 full
++    public static final int PID_CUSTOM_NAME = 11; // string
++    public static final int PID_MASSAGE_HEAD_INIT = 12; // 0 reserve, 1 normal, 2 more-better
++}
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchSettingsCustomizer.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchSettingsCustomizer.kt
+new file mode 100644
+index 00000000..5b5e6b51
+--- /dev/null
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchSettingsCustomizer.kt
+@@ -0,0 +1,52 @@
++/*  Copyright (C) 2026 Francesco Colasuonno
++
++    This file is part of Gadgetbridge.
++
++    Gadgetbridge is free software: you can redistribute it and/or modify
++    it under the terms of the GNU Affero General Public License as published
++    by the Free Software Foundation, either version 3 of the License, or
++    (at your option) any later version.
++
++    Gadgetbridge is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU Affero General Public License for more details.
++
++    You should have received a copy of the GNU Affero General Public License
++    along with this program.  If not, see <http://www.gnu.org/licenses/>. */
++package nodomain.freeyourgadget.gadgetbridge.devices.xiaomi.magic_touch
++
++import androidx.preference.Preference
++import kotlinx.parcelize.Parcelize
++import nodomain.freeyourgadget.gadgetbridge.GBApplication
++import nodomain.freeyourgadget.gadgetbridge.activities.devicesettings.DeviceSpecificSettingsCustomizer
++import nodomain.freeyourgadget.gadgetbridge.activities.devicesettings.DeviceSpecificSettingsHandler
++import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice
++import nodomain.freeyourgadget.gadgetbridge.util.Prefs
++
++/**
++ * Syncs the massager state when the settings screen opens: the device only
++ * pushes property changes and battery during charge/unplug, so the power /
++ * mode / heat / timer preferences would otherwise show stale values.
++ */
++@Parcelize
++class MagicTouchSettingsCustomizer(val device: GBDevice) : DeviceSpecificSettingsCustomizer {
++
++    override fun onPreferenceChange(preference: Preference, handler: DeviceSpecificSettingsHandler) {
++        // Nothing to do; preference writes go through onSendConfiguration
++    }
++
++    override fun getPreferenceKeysWithSummary(): Set<String> {
++        return emptySet()
++    }
++
++    override fun customizeSettings(
++        handler: DeviceSpecificSettingsHandler,
++        genericDevicePrefs: Prefs,
++        rootKey: String?,
++    ) {
++        if (rootKey == null) {
++            GBApplication.deviceService(device).onReadConfiguration(null)
++        }
++    }
++}
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchToken.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchToken.kt
+new file mode 100644
+index 00000000..37ce68cc
+--- /dev/null
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/magic_touch/MagicTouchToken.kt
+@@ -0,0 +1,37 @@
++/*  Copyright (C) 2026 Francesco Colasuonno
++
++    This file is part of Gadgetbridge.
++
++    Gadgetbridge is free software: you can redistribute it and/or modify
++    it under the terms of the GNU Affero General Public License as published
++    by the Free Software Foundation, either version 3 of the License, or
++    (at your option) any later version.
++
++    Gadgetbridge is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU Affero General Public License for more details.
++
++    You should have received a copy of the GNU Affero General Public License
++    along with this program.  If not, see <http://www.gnu.org/licenses/>. */
++package nodomain.freeyourgadget.gadgetbridge.devices.xiaomi.magic_touch
++
++import nodomain.freeyourgadget.gadgetbridge.util.GB
++
++/** Mi Home cloud token for `xiaomi.magic_touch.jj02`: 24 hex chars = 12
++ * bytes, optionally prefixed with `0x`. This is NOT the 16-byte BLE bind
++ * key. Shared by the coordinator (discovery validation) and the support
++ * (session key derivation) so the format rule only lives here. */
++fun parseCloudToken(raw: String): ByteArray? {
++    val trimmed = raw.trim()
++    val hex = if (trimmed.startsWith("0x") || trimmed.startsWith("0X")) {
++        trimmed.substring(2)
++    } else {
++        trimmed
++    }
++    if (hex.length != 24 || !hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
++        return null
++    }
++    val bytes = runCatching { GB.hexStringToByteArray(hex) }.getOrNull()
++    return bytes?.takeIf { it.size == 12 }
++}
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/watches/MiBand11ActiveCoordinator.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/watches/MiBand11ActiveCoordinator.java
+new file mode 100644
+index 00000000..18a74344
+--- /dev/null
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/watches/MiBand11ActiveCoordinator.java
+@@ -0,0 +1,43 @@
++package nodomain.freeyourgadget.gadgetbridge.devices.xiaomi.watches;
++
++import android.util.Size;
++
++import androidx.annotation.NonNull;
++
++import java.util.regex.Pattern;
++
++import nodomain.freeyourgadget.gadgetbridge.R;
++import nodomain.freeyourgadget.gadgetbridge.devices.xiaomi.XiaomiCoordinator;
++import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice;
++
++public class MiBand11ActiveCoordinator extends XiaomiCoordinator {
++    @Override
++    public boolean isExperimental() {
++        return true;
++    }
++
++    @Override
++    public int getDeviceNameResource() {
++        return R.string.devicetype_miband11active;
++    }
++
++    @Override
++    protected Pattern getSupportedDeviceName() {
++        return Pattern.compile("^Xiaomi( Smart)? Band 11 Active [0-9A-F]{4}$");
++    }
++
++    @Override
++    public int getDefaultIconResource() {
++        return R.drawable.ic_device_default;
++    }
++
++    @Override
++    public DeviceKind getDeviceKind(@NonNull GBDevice device) {
++        return DeviceKind.FITNESS_BAND;
++    }
++
++    @Override
++    public Size getScreenSize() {
++        return new Size(172, 320);
++    }
++}
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/watches/MiWatchColorSportCoordinator.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/watches/MiWatchColorSportCoordinator.java
+index e0779465..6062d582 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/watches/MiWatchColorSportCoordinator.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/watches/MiWatchColorSportCoordinator.java
+@@ -57,4 +57,14 @@ public class MiWatchColorSportCoordinator extends XiaomiCoordinator {
+     public Size getScreenSize() {
+         return new Size(454, 454);
+     }
++
++    @Override
++    public boolean supportsBodyEnergy(@NonNull GBDevice device) {
++        return true;
++    }
++
++    @Override
++    public int[] getStressRanges() {
++        return new int[]{1, 30, 60, 80};
++    }
+ }
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/watches/RedmiWatch6ActiveCoordinator.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/watches/RedmiWatch6ActiveCoordinator.kt
+new file mode 100644
+index 00000000..501ad937
+--- /dev/null
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi/watches/RedmiWatch6ActiveCoordinator.kt
+@@ -0,0 +1,64 @@
++/* Copyright (C) 2026 José Rebelo
++
++   This file is part of Gadgetbridge.
++
++   Gadgetbridge is free software: you can redistribute it and/or modify
++   it under the terms of the GNU Affero General Public License as published
++   by the Free Software Foundation, either version 3 of the License, or
++   (at your option) any later version.
++
++   Gadgetbridge is distributed in the hope that it will be useful,
++   but WITHOUT ANY WARRANTY; without even the implied warranty of
++   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++   GNU Affero General Public License for more details.
++
++   You should have received a copy of the GNU Affero General Public License
++   along with this program. If not, see <https://www.gnu.org/licenses/>. */
++package nodomain.freeyourgadget.gadgetbridge.devices.xiaomi.watches
++
++import android.util.Size
++import nodomain.freeyourgadget.gadgetbridge.R
++import nodomain.freeyourgadget.gadgetbridge.devices.DeviceCoordinator
++import nodomain.freeyourgadget.gadgetbridge.devices.xiaomi.XiaomiCoordinator
++import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice
++import java.util.regex.Pattern
++
++class RedmiWatch6ActiveCoordinator : XiaomiCoordinator() {
++    override fun getDeviceNameResource(): Int {
++        return R.string.devicetype_redmi_watch_6_active
++    }
++
++    override fun getManufacturer(): String {
++        return "Redmi"
++    }
++
++    protected override fun getSupportedDeviceName(): Pattern? {
++        return Pattern.compile("^REDMI Watch 6 Active [0-9A-F]{4}$", Pattern.CASE_INSENSITIVE)
++    }
++
++    override fun getConnectionType(): DeviceCoordinator.ConnectionType {
++        // this device likely supports both connection types if we indicate
++        // that we are an iOS device in the final auth step
++        return DeviceCoordinator.ConnectionType.BT_CLASSIC
++    }
++
++    override fun getDefaultIconResource(): Int {
++        return R.drawable.ic_device_amazfit_bip
++    }
++
++    override fun getWorldClocksSlotCount(): Int {
++        return 20
++    }
++
++    override fun getContactsSlotCount(device: GBDevice): Int {
++        return 10
++    }
++
++    override fun getDeviceKind(device: GBDevice): DeviceCoordinator.DeviceKind {
++        return DeviceCoordinator.DeviceKind.WATCH
++    }
++
++    override fun getScreenSize(): Size {
++        return Size(390, 450)
++    }
++}
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/XiaomiActivityFileFetcher.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/XiaomiActivityFileFetcher.java
+index 5e2fbef9..10b2894f 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/XiaomiActivityFileFetcher.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/XiaomiActivityFileFetcher.java
+@@ -150,7 +150,7 @@ public class XiaomiActivityFileFetcher {
+             mHealthService.ackRecordedData(fileId);
+         }
+ 
+-        final XiaomiActivityParser activityParser = XiaomiActivityParser.create(fileId);
++        final XiaomiActivityParser activityParser = XiaomiActivityParser.create(fileId, mHealthService.getSupport().getContext());
+         if (activityParser == null) {
+             LOG.warn("Failed to find parser for {}", fileId);
+             triggerNextFetch();
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/XiaomiActivityParser.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/XiaomiActivityParser.java
+index 362f2f40..2fea525f 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/XiaomiActivityParser.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/XiaomiActivityParser.java
+@@ -80,12 +80,12 @@ public abstract class XiaomiActivityParser {
+     }
+ 
+     @Nullable
+-    public static XiaomiActivityParser create(final XiaomiActivityFileId fileId) {
++    public static XiaomiActivityParser create(final XiaomiActivityFileId fileId, final Context context) {
+         switch (fileId.getType()) {
+             case ACTIVITY:
+                 return createForActivity(fileId);
+             case SPORTS:
+-                return createForSports(fileId);
++                return createForSports(fileId, context);
+         }
+ 
+         LOG.warn("Unknown file type for {}", fileId);
+@@ -124,11 +124,11 @@ public abstract class XiaomiActivityParser {
+         return null;
+     }
+ 
+-    private static XiaomiActivityParser createForSports(final XiaomiActivityFileId fileId) {
++    private static XiaomiActivityParser createForSports(final XiaomiActivityFileId fileId, final Context context) {
+         assert fileId.getType() == XiaomiActivityFileId.Type.SPORTS;
+ 
+         return switch (fileId.getDetailType()) {
+-            case SUMMARY -> new WorkoutSummaryParser();
++            case SUMMARY -> new WorkoutSummaryParser(context);
+             case GPS_TRACK -> new WorkoutGpsParser();
+             case DETAILS -> new WorkoutDetailsParser();
+             default -> null;
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/DailyDetailsParser.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/DailyDetailsParser.java
+index c38d602d..40ff2838 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/DailyDetailsParser.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/DailyDetailsParser.java
+@@ -77,7 +77,7 @@ public class DailyDetailsParser extends XiaomiActivityParser {
+         final byte[] header = new byte[headerSize];
+         buf.get(header);
+ 
+-        LOG.debug("Daily Details Header: {}", GB.hexdump(header));
++        LOG.debug("Daily Details Header: {}", GB.lazyHexdump(header));
+ 
+         final XiaomiComplexActivityParser complexParser = new XiaomiComplexActivityParser(header, buf);
+ 
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/DailySummaryParser.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/DailySummaryParser.java
+index d58b1c38..ec298804 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/DailySummaryParser.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/DailySummaryParser.java
+@@ -97,6 +97,12 @@ public class DailySummaryParser extends XiaomiActivityParser {
+ 
+     @Override
+     public boolean parse(final Context context, final GBDevice device, final XiaomiActivityFileId fileId, final byte[] bytes) {
++        if (!hasValidField(fileId, bytes)) {
++            // The band sends these for some finished days. Storing one would replace the
++            // day's summary with an empty row, since samples are keyed by timestamp.
++            LOG.debug("Daily summary {} flags no valid field, not stored", fileId);
++            return true;
++        }
+         final XiaomiDailySummarySample sample = decode(fileId, bytes);
+         if (sample == null) {
+             return false;
+@@ -139,29 +145,19 @@ public class DailySummaryParser extends XiaomiActivityParser {
+ 
+     /**
+      * Pure decode of the raw bytes. Returns null when the file version is unsupported.
+-     * v3 and v5 share the same {@link #SLOTS} table; they differ only in the number
+-     * of slots present and the header (validity bitmap) size, mirroring how
++     * All supported versions share the same {@link #SLOTS} table; they differ only in
++     * the number of slots present and the header (validity bitmap) size, mirroring how
+      * {@code WorkoutSummaryParser} sizes its per-version header to match the field
+      * count it adds via the simple-parser builder.
+      */
+     static XiaomiDailySummarySample decode(final XiaomiActivityFileId fileId, final byte[] bytes) {
+         final int version = fileId.getVersion();
+-        final int headerSize;
+-        final int slotCount;
+-        switch (version) {
+-            case 3:   // Smart Band 8 Active
+-            case 4:   // Mi Band 9 Active
+-                headerSize = 3;
+-                slotCount = 21;
+-                break;
+-            case 5:   // Mi Band 10 and later
+-                headerSize = 4;
+-                slotCount = 32;
+-                break;
+-            default:
+-                LOG.warn("Unable to parse daily summary version {}", version);
+-                return null;
++        final int headerSize = headerSize(version);
++        if (headerSize == 0) {
++            LOG.warn("Unable to parse daily summary version {}", version);
++            return null;
+         }
++        final int slotCount = version == 2 ? 15 : version == 5 ? 32 : 21;
+ 
+         final ByteBuffer buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+         buf.get(new byte[7]); // skip fileId bytes
+@@ -184,4 +180,34 @@ public class DailySummaryParser extends XiaomiActivityParser {
+         }
+         return sample;
+     }
++
++    /** Size of the validity bitmap that follows the fileId and its padding byte, or 0 for an
++     *  unsupported version. */
++    private static int headerSize(final int version) {
++        switch (version) {
++            case 2:   // Mi Watch Color Sport
++                return 2;
++            case 3:   // Smart Band 8 Active
++            case 4:   // Mi Band 9 Active
++                return 3;
++            case 5:   // Mi Band 10 and later
++                return 4;
++            default:
++                return 0;
++        }
++    }
++
++    /** False when the validity bitmap of a supported version flags no field at all. */
++    static boolean hasValidField(final XiaomiActivityFileId fileId, final byte[] bytes) {
++        final int headerSize = headerSize(fileId.getVersion());
++        if (headerSize == 0 || bytes.length < 8 + headerSize) {
++            return true; // left to decode, which rejects it
++        }
++        for (int i = 0; i < headerSize; i++) {
++            if (bytes[8 + i] != 0) {
++                return true;
++            }
++        }
++        return false;
++    }
+ }
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/ManualSamplesParser.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/ManualSamplesParser.java
+index 1bd1c63e..d38b4bf7 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/ManualSamplesParser.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/ManualSamplesParser.java
+@@ -60,6 +60,10 @@ public class ManualSamplesParser extends XiaomiActivityParser {
+             return false;
+         }
+ 
++        return persistSamples(context, gbDevice, decodeVersion2(bytes));
++    }
++
++    static List<XiaomiManualSample> decodeVersion2(final byte[] bytes) {
+         final ByteBuffer buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+         buf.limit(buf.limit() - 4); // discard crc at the end
+         buf.get(new byte[7]); // skip fileId bytes
+@@ -78,29 +82,55 @@ public class ManualSamplesParser extends XiaomiActivityParser {
+ 
+         final List<XiaomiManualSample> samples = new ArrayList<>();
+ 
+-        while (buf.position() < buf.limit()) {
++        // 4-byte timestamp + type byte
++        while (buf.remaining() >= 5) {
+             final int timestamp = buf.getInt();
+-            final int type = buf.get() & 0xff;
++            // High nibble: value length in bytes. Low nibble: measurement (1 HR, 2 SpO2,
++            // 3 stress, 4 temperature, 5 blood pressure), see
++            // https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/3517#issuecomment-1516353
++            final int typeAndLength = buf.get() & 0xff;
++            final int length = typeAndLength >> 4;
++            final int measurement = typeAndLength & 0x0f;
++            if (length > buf.remaining()) {
++                LOG.warn("Manual sample {} claims {} bytes, {} remain", typeAndLength, length, buf.remaining());
++                break;
++            }
+ 
++            final int type;
+             final int value;
+-            // FIXME: This is incomplete - the type is actually composed of 2 nibbles that
+-            // define the data length + type
+-            // see https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/3517#issuecomment-1516353
+-            switch (type) {
+-                case XiaomiManualSampleProvider.TYPE_HR:
+-                case XiaomiManualSampleProvider.TYPE_SPO2:
+-                case XiaomiManualSampleProvider.TYPE_STRESS:
+-                    value = buf.get() & 0xff;
++            switch (measurement) {
++                case 1:
++                case 2:
++                case 3:
++                    // Stored under the 1-byte type constant, whatever length the band sent.
++                    type = measurement == 1 ? XiaomiManualSampleProvider.TYPE_HR
++                            : measurement == 2 ? XiaomiManualSampleProvider.TYPE_SPO2
++                            : XiaomiManualSampleProvider.TYPE_STRESS;
++                    if (length == 1) {
++                        value = buf.get() & 0xff;
++                    } else if (length == 2) {
++                        value = buf.getShort() & 0xffff;
++                    } else {
++                        LOG.warn("Unexpected length {} for manual sample {}", length, typeAndLength);
++                        buf.position(buf.position() + length);
++                        continue;
++                    }
+                     break;
+-                case XiaomiManualSampleProvider.TYPE_TEMPERATURE:
++                case 4:
++                    if (length != 4) {
++                        LOG.warn("Unexpected length {} for manual sample {}", length, typeAndLength);
++                        buf.position(buf.position() + length);
++                        continue;
++                    }
++                    type = XiaomiManualSampleProvider.TYPE_TEMPERATURE;
+                     // FIXME: This is actually 2 2-byte values, see the comment linked above
+                     value = buf.getInt();
+                     break;
+                 // TODO blood pressure, see the comment linked above
+                 default:
+-                    LOG.warn("Unknown sample type {}", type);
+-                    // We need to abort parsing, as we don't know the sample size
+-                    return false;
++                    LOG.warn("Unknown manual sample type {}, skipping {} bytes", typeAndLength, length);
++                    buf.position(buf.position() + length);
++                    continue;
+             }
+ 
+             if (value == 0) {
+@@ -116,8 +146,11 @@ public class ManualSamplesParser extends XiaomiActivityParser {
+ 
+             samples.add(sample);
+         }
++        if (buf.hasRemaining()) {
++            LOG.warn("Ignoring {} trailing manual sample bytes", buf.remaining());
++        }
+ 
+-        return persistSamples(context, gbDevice, samples);
++        return samples;
+     }
+ 
+     @Nullable
+@@ -130,6 +163,8 @@ public class ManualSamplesParser extends XiaomiActivityParser {
+         // Mi Band 9 Active files contain 7 file-id bytes, one padding byte, a 0xff
+         // header, one or more 6-byte samples, and a final 4-byte CRC. Each sample is
+         // a little-endian timestamp followed by a type and an unsigned byte value.
++        // Redmi Watch 5 Active uses the same layout with a 0xe0 header, and also
++        // reports manual heart rate measurements (type 0x01).
+         if (bytes.length < 19) {
+             LOG.warn("Manual samples v1 packet too short: {}", bytes.length);
+             return null;
+@@ -146,7 +181,7 @@ public class ManualSamplesParser extends XiaomiActivityParser {
+         }
+ 
+         final int header = buf.get() & 0xff;
+-        if (header != 0xff) {
++        if (header != 0xff && header != 0xe0) {
+             LOG.warn("Unexpected manual samples v1 header {}", header);
+             return null;
+         }
+@@ -164,19 +199,26 @@ public class ManualSamplesParser extends XiaomiActivityParser {
+             final int value = buf.get() & 0xff;
+ 
+             final int type;
++            final int maxValue;
+             switch (typeV1) {
++                case 0x01:
++                    type = XiaomiManualSampleProvider.TYPE_HR;
++                    maxValue = 254;
++                    break;
+                 case 0x02:
+                     type = XiaomiManualSampleProvider.TYPE_SPO2;
++                    maxValue = 100;
+                     break;
+                 case 0x03:
+                     type = XiaomiManualSampleProvider.TYPE_STRESS;
++                    maxValue = 100;
+                     break;
+                 default:
+                     LOG.warn("Unknown manual samples v1 type {}", typeV1);
+                     return null;
+             }
+ 
+-            if (value == 0 || value > 100) {
++            if (value == 0 || value > maxValue) {
+                 LOG.warn("Invalid manual samples v1 value {} for type {}", value, typeV1);
+                 return null;
+             }
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutDetailsParser.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutDetailsParser.java
+index 2d44793d..2852a77c 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutDetailsParser.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutDetailsParser.java
+@@ -49,18 +49,31 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+     private static final int[] RUN_WALK_GROUP_BYTES = {1, 1, 1, 1, 1, 4, 1, 1, 2, 2, 2, 2, 2};
+     private static final int RUN_WALK_GROUP_STEPS = 0;
+     private static final int RUN_WALK_GROUP_HR = 1;
++    private static final int RUN_WALK_GROUP_KILOMETRE = 2;
+     private static final int RUN_WALK_GROUP_DISTANCE = 3;
++    private static final int RUN_WALK_GROUP_STEP_LENGTH = 4;
++    /** Lowest step length the band writes, in cm. No capture goes below it, and some runs hold it
++     *  for every record although their distance / steps is 77-106 cm, so it means no estimate. */
++    private static final int RUN_WALK_STEP_LENGTH_FLOOR_CM = 35;
+     private static final int RUN_WALK_GROUP_CADENCE = 7;
+     private static final int RUN_WALK_GROUP_PACE = 8;
+     /** Records averaged, centred on each record, to turn the per-second distance into speed
+      *  where no pace is available. */
+     private static final int SPEED_WINDOW = 5;
++    /** Seconds of steps a derived cadence is averaged over, see setCadenceFromSteps. */
++    private static final int CADENCE_WINDOW = 10;
+ 
+     private static final byte[] FREESTYLE_V3_BITMAP = {(byte) 0xFF, (byte) 0xBB};
+     private static final byte[] OUTDOOR_CYCLING_BITMAP = {(byte) 0xDF, (byte) 0xCF, (byte) 0xFB};
+     private static final byte[] ELLIPTICAL_V3_BITMAP = {(byte) 0xFF, (byte) 0xFF};
+     private static final byte[] ROWING_V4_BITMAP = {(byte) 0xFF, (byte) 0xFF};
+     private static final byte[] TREADMILL_V6_BITMAP = {(byte) 0xFF, (byte) 0xFF, (byte) 0x8B, (byte) 0xFF};
++    private static final byte[] TREADMILL_V9_BITMAP = {
++            (byte) 0xFF, (byte) 0xFF, (byte) 0x8B, (byte) 0xFF, (byte) 0xBB, (byte) 0xBF};
++    private static final byte[] JUMP_ROPE_V6_BITMAP = {(byte) 0xFF, (byte) 0xFB, (byte) 0xFF};
++    private static final byte[] OUTDOOR_WALKING_V1_BITMAP = {(byte) 0xEC, (byte) 0xFC};
++    private static final byte[] WALKING_V9_BITMAP = {
++            (byte) 0xFF, (byte) 0xFF, (byte) 0xF8, (byte) 0xBF, (byte) 0xFB, (byte) 0xBB, (byte) 0xBF};
+     private static final byte[] INDOOR_CYCLING_V6_BITMAP = {(byte) 0xDF, (byte) 0xBB, (byte) 0xBB, (byte) 0xBF};
+ 
+     /** Per-record output of {@link #parseBytes}. Fields are nullable when the version
+@@ -80,9 +93,17 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+         /** Distance covered during this record's second, in dm, for layouts that record it.
+          *  Feeds {@link #speedMps} through {@link #setSpeedFromDistance}. */
+         public Integer distanceDm;
++        /** Step length in cm, for layouts that record it. */
++        public Integer stepLengthCm;
++        /** Active calories of this record's second, in kcal, for layouts that record it. */
++        public Integer calories;
++        /** True on the record where the distance reaches 1 km, 2 km, ... */
++        public boolean kilometreReached;
+         /** Pace in s/km as the band displays it, 0 while stopped. Shapes {@link #speedMps}
+          *  in {@link #setSpeedFromDistance}. */
+         public Integer paceSecPerKm;
++        /** Altitude in metres, for layouts that record the height change per second. */
++        public Float altitude;
+         /** True on the first record of each interval/segment, for layouts whose phase
+          *  semantics are confirmed (currently rowing v4 only). Drives
+          *  {@link ActivityTrack} segment boundaries → one FIT lap per interval. */
+@@ -118,8 +139,8 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+         boolean firstSegment = true;
+         for (final WorkoutDetailRecord r : records) {
+             if (r.segmentStart) {
+-                // Parsers that expose confirmed interval phases (rowing v4) mark the first
+-                // record of each segment. The first marked segment sets the metadata of the
++                // Parsers that expose confirmed intervals (rowing v4, jump rope v6, freestyle v4
++                // sets) mark the first record of each one. The first marked segment sets the metadata of the
+                 // implicit initial segment; later ones open new segments → one FIT lap each.
+                 final ActivityTrack.SegmentInfo info = new ActivityTrack.SegmentInfo(
+                         r.segmentIntensity, null, r.segmentStrokes);
+@@ -135,24 +156,78 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+             // No GPS location for non-GPS activities — map will not render, charts still work
+             track.addTrackPoint(builder.build());
+         }
++        addKilometreSplits(track, records);
+         return track;
+     }
+ 
++    /**
++     * Adds one {@link ActivityTrack.SplitInfo} per kilometre to {@code track}, ending on each
++     * record flagged {@link WorkoutDetailRecord#kilometreReached}, plus one for the distance
++     * after the last flag. Each split carries the distance and calories its records sum to, its
++     * elapsed time, and its timer time (one second per record, so pauses are excluded). No-op
++     * when no record is flagged.
++     */
++    private static void addKilometreSplits(final ActivityTrack track, final List<WorkoutDetailRecord> records) {
++        boolean anyFlag = false;
++        for (final WorkoutDetailRecord r : records) {
++            anyFlag |= r.kilometreReached;
++        }
++        if (!anyFlag) {
++            return;
++        }
++        int first = 0;
++        for (int i = 0; i < records.size(); i++) {
++            if (records.get(i).kilometreReached || i == records.size() - 1) {
++                track.addSplit(kilometreSplit(records, first, i));
++                first = i + 1;
++            }
++        }
++    }
++
++    private static ActivityTrack.SplitInfo kilometreSplit(final List<WorkoutDetailRecord> records,
++                                                          final int first, final int last) {
++        long distanceDm = 0;
++        long calories = 0;
++        boolean hasDistance = false;
++        boolean hasCalories = false;
++        for (int i = first; i <= last; i++) {
++            final WorkoutDetailRecord r = records.get(i);
++            if (r.distanceDm != null) {
++                distanceDm += r.distanceDm;
++                hasDistance = true;
++            }
++            if (r.calories != null) {
++                calories += r.calories;
++                hasCalories = true;
++            }
++        }
++        final long start = records.get(first).ts;
++        final long end = records.get(last).ts + 1L;
++        final double timer = last - first + 1;
++        final Double distance = hasDistance ? distanceDm / 10.0 : null;
++        return new ActivityTrack.SplitInfo(start, end, null,
++                (double) (end - start), timer,
++                distance, distance != null ? distance / timer : null, null,
++                null, null,
++                hasCalories ? calories : null,
++                null, null, null, null, null);
++    }
++
+     private static void applyMetrics(final ActivityPoint.Builder builder,
+                                      final int version,
+                                      final WorkoutDetailRecord r) {
+         if (r.hr > 0) builder.setHeartRate(r.hr);
+         if (r.cadence != null && r.cadence > 0) builder.setCadence(r.cadence);
++        if (r.stepLengthCm != null && r.stepLengthCm > 0) builder.setStepLength(r.stepLengthCm * 10);
+         final Float speedMps = pointSpeedMps(version, r);
+         if (speedMps != null) builder.setSpeed(speedMps);
++        if (r.altitude != null) builder.setAltitude(r.altitude);
+     }
+ 
+     /**
+      * Speed in m/s for the record's {@link ActivityPoint}, or null when it carries none or an
+-     * implausible one. Treadmill v5 stores the belt speed in 0.1 km/h, m/s = speedRaw / 36. A
+-     * raw 0 is a stopped belt (the rest intervals, where the cadence is 0 as well), so it is a
+-     * speed of 0, not a missing sample. Treadmills cap around 25 km/h (~7 m/s); anything above
+-     * 20 m/s is noise.
++     * implausible one. The v5 cycling / running layout's {@link WorkoutDetailRecord#speedRaw} is
++     * read as 0.1 km/h, m/s = speedRaw / 36; anything above 20 m/s is noise.
+      */
+     @Nullable
+     private static Float pointSpeedMps(final int version, final WorkoutDetailRecord r) {
+@@ -186,6 +261,7 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+             if (r == null) continue;
+             applyMetricsToPoint(p, version, r);
+         }
++        addKilometreSplits(track, records);
+         if (byTs.isEmpty()) return;
+         for (final WorkoutDetailRecord r : byTs.values()) {
+             final ActivityPoint.Builder builder = new ActivityPoint.Builder(new Date(r.ts * 1000L));
+@@ -200,8 +276,10 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+                                             final WorkoutDetailRecord r) {
+         if (r.hr > 0) p.setHeartRate(r.hr);
+         if (r.cadence != null && r.cadence > 0) p.setCadence(r.cadence);
++        if (r.stepLengthCm != null && r.stepLengthCm > 0) p.setStepLength(r.stepLengthCm * 10);
+         final Float speedMps = pointSpeedMps(version, r);
+         if (speedMps != null) p.setSpeed(speedMps);
++        if (r.altitude != null) p.setAltitude(r.altitude);
+     }
+ 
+     /**
+@@ -268,10 +346,17 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+      *   offset 13-16: int32 segment distance, metres
+      *
+      * One record per second. Groups read, see {@link #RUN_WALK_GROUP_BYTES} for the sizes:
+-     *   0: steps in the low nibble
++     *   0: active calories (kcal) in the high nibble, steps in the low nibble. Over a workout the
++     *      calories sum to the summary active calories, or within 1 kcal of it, on 29 of 34
++     *      captures; 5 from early 2025 read 6% to 28% high.
+      *   1: HR (bpm)
++     *   2: bit 7 set on the record where the distance reaches 1 km, 2 km, ... (0-15 m past it)
+      *   3: distance covered in that second (uint8, dm). Summed over a segment it equals the
+      *      segment distance in the header on every capture.
++     *   4: step length (uint8, cm), the band's estimate: its mean over a workout is 0.65 to 1.2
++     *      of distance / steps on the captures, at the same ratio in the work and recovery
++     *      parts of an interval run.
++     *      {@link #RUN_WALK_STEP_LENGTH_FLOOR_CM} means no estimate.
+      *   7: cadence (steps/min)
+      *   8: pace (uint16, s/km). Smooth, and its extremes equal the summary fastest/slowest
+      *      pace, but it lags: integrated over a workout it gives 20% to 128% of the distance.
+@@ -339,14 +424,24 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+                     }
+                     switch (group) {
+                         case RUN_WALK_GROUP_STEPS:
++                            r.calories = groups.get(0, 4);
+                             r.steps = groups.get(4, 4);
+                             break;
+                         case RUN_WALK_GROUP_HR:
+                             r.hr = groups.get(0, 8);
+                             break;
++                        case RUN_WALK_GROUP_KILOMETRE:
++                            r.kilometreReached = groups.get(0, 1) == 1;
++                            break;
+                         case RUN_WALK_GROUP_DISTANCE:
+                             r.distanceDm = groups.get(0, 8);
+                             break;
++                        case RUN_WALK_GROUP_STEP_LENGTH:
++                            final int stepLengthCm = groups.get(0, 8);
++                            if (stepLengthCm > RUN_WALK_STEP_LENGTH_FLOOR_CM) {
++                                r.stepLengthCm = stepLengthCm;
++                            }
++                            break;
+                         case RUN_WALK_GROUP_CADENCE:
+                             r.cadence = groups.get(0, 8);
+                             break;
+@@ -422,6 +517,10 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+                 && (version == 5 || version == 8)) {
+             return parseRunWalkRecords(fileId, bytes);
+         }
++        // Pool swimming uses a lap-based binary layout, not the standard segment+record format.
++        if (fileId.getSubtype() == XiaomiActivityFileId.Subtype.SPORTS_POOL_SWIMMING) {
++            return parsePoolSwimmingRecords(fileId, bytes);
++        }
+         // Layout code keys the segment-header + record-read switches. Defaults to `version`,
+         // but signature-keyed sub-dispatch (e.g. v3 FFBB, v5 DFCFFB) can override it
+         // to a synthetic code (>= 100) so the record loop can read the variant layout.
+@@ -444,9 +543,9 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+                 //     offset 8-11: int32 ts         — segment start, unix seconds
+                 //   A pause starts a new segment. The file ends with a truncated 8-byte header
+                 //   (initHeight + nr = 0), which the loop below skips.
+-                if (bytes.length >= 10 && bytes[8] == (byte) 0xEC && bytes[9] == (byte) 0xFC) {
++                if (matchesBitmap(fileId, bytes, XiaomiActivityFileId.Subtype.SPORTS_OUTDOOR_WALKING_V1, OUTDOOR_WALKING_V1_BITMAP)) {
+                     // SPORTS_OUTDOOR_WALKING_V1: 4-byte records, decoded in case 102.
+-                    expectedSignature = new byte[]{(byte) 0xEC, (byte) 0xFC};
++                    expectedSignature = Arrays.copyOfRange(bytes, 8, 8 + OUTDOOR_WALKING_V1_BITMAP.length);
+                     recordSize = 4;
+                     layoutCode = 102;
+                 } else if (bytes.length >= 10 && bytes[8] == (byte) 0xCC && bytes[9] == (byte) 0xF0) {
+@@ -535,7 +634,26 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+             case 4:
+                 // v4 is reused across multiple sport types with different payload layouts.
+                 // Dispatch by the leading signature bytes at offset 8 to pick the format.
+-                if (matchesBitmap(fileId, bytes, XiaomiActivityFileId.Subtype.SPORTS_ROWING, ROWING_V4_BITMAP)) {
++                if (fileId.getSubtype() == XiaomiActivityFileId.Subtype.SPORTS_FREESTYLE
++                        && hasSameFieldGroups(bytes, FREESTYLE_V3_BITMAP)) {
++                    // SPORTS_FREESTYLE v4 (strength, cross training, core): the v3 records with
++                    // the segment duration added to the segment header. One segment per set; the
++                    // band records nothing while the workout is paused between sets.
++                    //   13-byte segment header:
++                    //     offset 0-3:  int32 nr       — record count for this segment
++                    //     offset 4-7:  int32 ts       — segment start, unix seconds
++                    //     offset 8:    byte  segment  — 0xa1 or 0x20 observed
++                    //     offset 9-12: int32 duration — seconds, equals nr
++                    //   Checked on four workouts against the paired summary: the record count is
++                    //   the active seconds, the calories sum to the active calories and the HR
++                    //   column reproduces the summary min / max.
++                    expectedSignature = Arrays.copyOfRange(bytes, 8, 8 + FREESTYLE_V3_BITMAP.length);
++                    segmentHeaderSize = 13;
++                    recordSize = 4;
++                    tsPosition = 4;
++                    nrPosition = 0;
++                    layoutCode = 103; // synthetic: freestyle record shape
++                } else if (matchesBitmap(fileId, bytes, XiaomiActivityFileId.Subtype.SPORTS_ROWING, ROWING_V4_BITMAP)) {
+                     // Rowing: FF FF (2-byte sig) + 13-byte segment header + 3-byte records
+                     //   [hr][events][stroke_rate]. Multi-segment, alternating active/rest.
+                     // Segment header layout:
+@@ -618,7 +736,24 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+                 break;
+             case 6:
+                 // v6 reused across sport types. Dispatch by signature.
+-                if (matchesBitmap(fileId, bytes, XiaomiActivityFileId.Subtype.SPORTS_TREADMILL, TREADMILL_V6_BITMAP)) {
++                if (fileId.getSubtype() == XiaomiActivityFileId.Subtype.SPORTS_JUMP_ROPING
++                        && hasSameFieldGroups(bytes, JUMP_ROPE_V6_BITMAP)) {
++                    // SPORTS_JUMP_ROPING v6: signature FF FB FF, 6-byte records decoded in case 114.
++                    //   13-byte segment header:
++                    //     offset 0-3:  int32 nr    — record count for this segment
++                    //     offset 4-7:  int32 ts    — segment start, unix seconds
++                    //     offset 8:    byte  phase — 0x81 = jumping, 0x82 = rest between sets
++                    //     offset 9-12: int32 jumps — jumps in this segment
++                    //   Checked against the paired summary: the segment jumps sum to its jumps, the
++                    //   records to its active seconds, their calories to its active calories, and
++                    //   the HR column reproduces its min / max.
++                    expectedSignature = Arrays.copyOfRange(bytes, 8, 8 + JUMP_ROPE_V6_BITMAP.length);
++                    segmentHeaderSize = 13;
++                    recordSize = 6;
++                    tsPosition = 4;
++                    nrPosition = 0;
++                    layoutCode = 114; // synthetic: jump-rope-v6 record shape
++                } else if (matchesBitmap(fileId, bytes, XiaomiActivityFileId.Subtype.SPORTS_TREADMILL, TREADMILL_V6_BITMAP)) {
+                     // SPORTS_TREADMILL: Signature FF FF 8B FF (4 bytes), segment header 13 bytes,
+                     // 12-byte records, decoded in case 6.
+                     // Segment header layout:
+@@ -650,18 +785,37 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+                 }
+                 break;
+             case 9:
+-                // SPORTS_OUTDOOR_WALKING_V2 v9: 27-byte segment header like v8 (see
+-                // parseRunWalkRecords), but 25-byte records that the v8 group sizes do not
+-                // account for, so this bitmap is matched as a fixed signature.
+-                expectedSignature = new byte[]{
+-                        (byte) 0xFF, (byte) 0xFF, (byte) 0xF8, (byte) 0xBF,
+-                        (byte) 0xFB, (byte) 0xBB, (byte) 0xBF
+-                };
+-                segmentHeaderSize = 27;
+-                recordSize = 25;
+-                tsPosition = 8;
+-                nrPosition = 4;
+-                layoutCode = 109;
++                if (fileId.getSubtype() == XiaomiActivityFileId.Subtype.SPORTS_TREADMILL
++                        && hasSameFieldGroups(bytes, TREADMILL_V9_BITMAP)) {
++                    // SPORTS_TREADMILL v9: signature FF FF 8B FF BB BF, 18-byte records decoded
++                    // in case 9.
++                    //   19-byte segment header:
++                    //     offset 0-3:   int32 nr       — record count for this segment
++                    //     offset 4-7:   int32 ts       — segment start, unix seconds
++                    //     offset 8:     byte  phase
++                    //     offset 9-12:  int32 distance — metres
++                    //     offset 13-16: int32 duration — seconds
++                    //     offset 17-18: int16 pace     — s/km
++                    expectedSignature = Arrays.copyOfRange(bytes, 8, 8 + TREADMILL_V9_BITMAP.length);
++                    segmentHeaderSize = 19;
++                    recordSize = 18;
++                    tsPosition = 4;
++                    nrPosition = 0;
++                } else if (matchesBitmap(fileId, bytes, XiaomiActivityFileId.Subtype.SPORTS_OUTDOOR_WALKING_V2, WALKING_V9_BITMAP)) {
++                    // SPORTS_OUTDOOR_WALKING_V2 v9: 27-byte segment header like v8 (see
++                    // parseRunWalkRecords), but 25-byte records that the v8 group sizes do not
++                    // account for, so the layout is keyed by the field groups of this bitmap.
++                    expectedSignature = Arrays.copyOfRange(bytes, 8, 8 + WALKING_V9_BITMAP.length);
++                    segmentHeaderSize = 27;
++                    recordSize = 25;
++                    tsPosition = 8;
++                    nrPosition = 4;
++                    layoutCode = 109;
++                } else {
++                    LOG.warn("Unknown v9 DETAILS signature: {}",
++                            GB.hexdump(bytes, 8, Math.min(WALKING_V9_BITMAP.length, bytes.length - 8)));
++                    return null;
++                }
+                 break;
+             default:
+                 LOG.warn("Unable to parse workout details version {}", version);
+@@ -687,6 +841,8 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+         buf.get(new byte[expectedSignature.length]); // skip signature
+ 
+         final List<WorkoutDetailRecord> records = new ArrayList<>();
++        // Freestyle v4: whether the next record opens a new set, see the segment header below
++        boolean setPending = true;
+ 
+         while (buf.position() < buf.limit()) {
+             // Read segment header
+@@ -710,22 +866,37 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+             LOG.debug("Segment: {} records starting at ts={}", nr, ts);
+ 
+             // Per-segment interval metadata — only for layouts with confirmed phase semantics.
+-            // Rowing v4: header offset 8 = phase (0x81 active / 0x82 rest), offset 9-12 = strokes.
++            // Rowing v4 and jump rope v6: header offset 8 = phase (0x81 active / 0x82 rest);
++            // rowing has the strokes at offset 9-12.
+             // Stamped onto the first record of the segment so getActivityTrack can open one
+             // ActivityTrack segment (→ FIT lap) per interval.
+-            final boolean segmentedLayout = layoutCode == 4;
++            // Freestyle v4: header offset 8 has bit 7 clear when the workout was paused at the end
++            // of the segment. The band records nothing while paused, so the next segment opens a
++            // new set and the rest between sets is the gap in time. One set usually spans an 0xa1
++            // segment and a short 0x20 tail.
++            final boolean freestyleSets = layoutCode == 103 && version == 4;
++            final boolean opensSet = freestyleSets && setPending;
++            if (freestyleSets) {
++                final boolean pausedAtEnd = (segHdr.get(8) & 0x80) == 0;
++                setPending = pausedAtEnd || (setPending && nr == 0);
++            }
++            final boolean segmentedLayout = layoutCode == 4 || layoutCode == 114 || opensSet;
+             ActivityTrack.SegmentIntensity segmentIntensity = null;
+             Integer segmentStrokes = null;
+-            if (segmentedLayout) {
++            if (opensSet) {
++                segmentIntensity = ActivityTrack.SegmentIntensity.ACTIVE;
++            } else if (segmentedLayout) {
+                 final byte phase = segHdr.get(8);
+                 segmentIntensity = phase == (byte) 0x81 ? ActivityTrack.SegmentIntensity.ACTIVE
+                         : phase == (byte) 0x82 ? ActivityTrack.SegmentIntensity.REST
+                         : ActivityTrack.SegmentIntensity.UNKNOWN;
+-                final int strokes = segHdr.getInt(9);
++                final int strokes = layoutCode == 4 ? segHdr.getInt(9) : 0;
+                 segmentStrokes = strokes > 0 ? strokes : null;
+             }
+             boolean firstInSegment = true;
+             final int segmentFirstRecord = records.size();
++            // v1: altitude at the segment start, which the per-record height changes add up from
++            float altitude = version == 1 ? segHdr.getFloat(0) : 0;
+ 
+             final int segmentEnd = buf.position() + nr * recordSize;
+             if (segmentEnd > buf.limit()) {
+@@ -802,44 +973,97 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+                         // its min / avg / max. No speed - that comes from the GPS track.
+                         //   byte 0: calories in this second
+                         //   byte 1: HR (uint8 bpm)
+-                        //   byte 2: height change - bit 6 set = up, bits 0-5 = change in dm
++                        //   byte 2: height change, see addHeightChange
+                         buf.get();
+                         r.hr = buf.get() & 0xFF;
+-                        buf.get();
++                        altitude = addHeightChange(altitude, buf.get());
++                        r.altitude = altitude;
+                         break;
+                     case 102:
+-                        // SPORTS_OUTDOOR_WALKING_V1 v1: 4-byte record. Verified on two walks: steps,
+-                        // calories and distance sum to the summary values, and the HR column
+-                        // reproduces its min / max.
++                        // SPORTS_OUTDOOR_WALKING_V1 v1: 4-byte record. Verified on four walks (Redmi
++                        // Watch 2 Lite): steps, calories and distance sum to the summary values, and
++                        // the HR column reproduces its min / max. No cadence column.
+                         //   byte 0: nibble-packed: high4=caloriesInc, low4=stepsInc
+                         //   byte 1: HR (uint8 bpm)
+-                        //   byte 2: height change - bit 6 set = up, bits 0-5 = change in dm
++                        //   byte 2: height change, see addHeightChange
+                         //   byte 3: distanceInc (uint8 dm)
+                     {
+                         final int caloriesAndSteps = buf.get() & 0xFF;
+                         r.steps = caloriesAndSteps & 0x0F;
++                        r.calories = caloriesAndSteps >> 4;
+                         r.hr = buf.get() & 0xFF;
+-                        buf.get();
+-                        buf.get();
++                        altitude = addHeightChange(altitude, buf.get());
++                        r.altitude = altitude;
++                        r.distanceDm = buf.get() & 0xFF;
+                         break;
+                     }
+                     case 103:
+-                        // v3 FREESTYLE (Mi Band 8). 4-byte record: HR at byte 0, byte 1 events/flags,
+-                        // bytes 2-3 unknown (mostly zero; occasional small values).
++                        // FREESTYLE v3 (Mi Band 8) and v4: 4-byte record.
++                        //   byte 0: HR (bpm)
++                        //   byte 1: calories in this second
++                        //   bytes 2-3: reserved
+                         r.hr = buf.get() & 0xFF;
+-                        buf.get(); // events/flags
+-                        buf.get(); // unknown
+-                        buf.get(); // unknown
++                        r.calories = buf.get() & 0xFF;
++                        buf.getShort(); // reserved (2 bytes)
+                         break;
++                    case 114:
++                        // SPORTS_JUMP_ROPING v6: 6-byte record.
++                        //   byte 0:    HR (bpm)
++                        //   byte 1:    calories in this second
++                        //   bytes 2-3: jump rate (uint16, jumps/min); its peak is within 1 of the
++                        //              summary best rate
++                        //   byte 4:    reserved
++                        //   byte 5:    jumps in this second in bits 5-0, bits 7-6 reserved
++                        r.hr = buf.get() & 0xFF;
++                        r.calories = buf.get() & 0xFF;
++                        r.cadence = buf.getShort() & 0xFFFF;
++                        buf.get(); // reserved (1 byte)
++                        buf.get(); // jumps
++                        break;
++                    case 9:
++                        // SPORTS_TREADMILL v9: 18-byte record. Checked against the paired summary:
++                        // steps, distance and calories sum to its values, the HR column reproduces
++                        // its min / max and the cadence peak equals its max cadence.
++                        //   byte 0:      calories in the high nibble, steps in the low nibble
++                        //   byte 1:      HR (bpm)
++                        //   byte 2:      distance covered in that second (uint8, dm)
++                        //   byte 3:      stride (cm)
++                        //   bytes 4-8:   reserved
++                        //   byte 9:      cadence (steps/min)
++                        //   bytes 10-11: pace (uint16, s/km)
++                        //   bytes 12-17: reserved
++                    {
++                        final int caloriesAndSteps = buf.get() & 0xFF;
++                        r.calories = caloriesAndSteps >> 4;
++                        r.steps = caloriesAndSteps & 0x0F;
++                        r.hr = buf.get() & 0xFF;
++                        r.distanceDm = buf.get() & 0xFF;
++                        buf.get();    // stride
++                        buf.get(new byte[5]); // reserved (5 bytes)
++                        r.cadence = buf.get() & 0xFF;
++                        r.paceSecPerKm = buf.getShort() & 0xFFFF;
++                        buf.get(new byte[6]); // reserved (6 bytes)
++                        break;
++                    }
+                     case 205:
+-                        // SPORTS_TREADMILL v5: 8-byte record.
+-                        buf.get();                       // reserved (1 byte)
++                        // SPORTS_TREADMILL v5: 8-byte record. Checked against the paired summary:
++                        // the step and calorie nibbles sum to its steps and calories, and
++                        // steps x stride matches the distance byte.
++                        //   byte 0:    calories in the high nibble, steps in the low nibble
++                        //   byte 1:    HR (bpm)
++                        //   byte 2:    distance covered in that second (uint8, dm)
++                        //   byte 3:    stride (cm)
++                        //   bytes 4-7: reserved
++                    {
++                        final int caloriesAndSteps = buf.get() & 0xFF;
++                        r.calories = caloriesAndSteps >> 4;
++                        r.steps = caloriesAndSteps & 0x0F;
+                         r.hr = buf.get() & 0xFF;
+-                        buf.get();                       // reserved (1 byte)
+-                        // Belt speed shown on the treadmill display, in units of 0.1 km/h.
+-                        r.speedRaw = buf.get() & 0xFF;
+-                        buf.getInt();                    // reserved (4 bytes)
++                        r.distanceDm = buf.get() & 0xFF;
++                        r.stepLengthCm = buf.get() & 0xFF;
++                        buf.getInt();
+                         break;
++                    }
+                     case 111:
+                         // SPORTS_ELLIPTICAL v3: 3-byte record. Checked against the paired summary:
+                         // the step nibbles sum to its steps and the cadence peak equals its max.
+@@ -897,8 +1121,198 @@ public class WorkoutDetailsParser extends XiaomiActivityParser {
+                 ts++;
+             }
+             setSpeedFromDistance(records, segmentFirstRecord);
++            if (layoutCode == 205) {
++                setCadenceFromSteps(records, segmentFirstRecord);
++            }
+         }
+ 
+         return records;
+     }
++
++    /// Sets {@link WorkoutDetailRecord#cadence} from the steps of the {@link #CADENCE_WINDOW}
++    /// records up to each one, for layouts that record steps but no cadence (treadmill v5). The
++    /// peak over a 10 s window equals the summary max cadence on the captured run.
++    private static void setCadenceFromSteps(final List<WorkoutDetailRecord> records, final int first) {
++        int windowSteps = 0;
++        for (int i = first; i < records.size(); i++) {
++            final Integer steps = records.get(i).steps;
++            windowSteps += steps != null ? steps : 0;
++            if (i - CADENCE_WINDOW >= first) {
++                final Integer dropped = records.get(i - CADENCE_WINDOW).steps;
++                windowSteps -= dropped != null ? dropped : 0;
++            }
++            final int seconds = Math.min(CADENCE_WINDOW, i - first + 1);
++            records.get(i).cadence = windowSteps * 60 / seconds;
++        }
++    }
++
++    /**
++     * Applies the v1 height change byte of a record, as the official app does:
++     * bit 7 marks a whole kilometre and is ignored, bit 6 set means up, bits 0-5 are the
++     * change in dm.
++     */
++    private static float addHeightChange(final float altitude, final byte heightChange) {
++        final float change = (heightChange & 0x3F) / 10f;
++        return (heightChange & 0x40) != 0 ? altitude + change : altitude - change;
++    }
++
++    /**
++     * Parse a pool-swimming DETAILS file ({@code _01_09_00_v3.bin}).
++     *
++     * <p>Binary layout (little-endian):
++     * <pre>
++     *   bytes  0- 6  fileId   (7 bytes; bytes 0-3 = workout start timestamp)
++     *   byte   7     padding  (0x00)
++     *   bytes  8-14  pool-specific header (7 bytes; bytes 8-10 = signature 0xFF 0xFE 0x1F)
++     *   bytes 15-18  first lap start timestamp
++     *   byte  19     0x00 separator
++     *   bytes 20..   alternating swim-lap blocks (variable size) and rest blocks (10 bytes)
++     *   last 4 bytes CRC32
++     * </pre>
++     *
++     * <p>Each <b>swim-lap block</b> starts with a LE uint32 lap-end timestamp, followed by
++     * per-lap metadata (swim style at +4, stroke count at +7, other fields), a contiguous
++     * HR array (uint8 bpm values in [60, 220]), and a flag byte (0x00 = no rest follows,
++     * 0x01 = a 10-byte rest block follows).
++     *
++     * <p>Each <b>rest block</b> (exactly 10 bytes) carries the same start timestamp as the
++     * preceding swim block and marks a wall-rest between laps.
++     */
++    @Nullable
++    private static List<WorkoutDetailRecord> parsePoolSwimmingRecords(
++            final XiaomiActivityFileId fileId, final byte[] bytes) {
++
++        if (bytes.length < 24) {
++            LOG.warn("Pool swimming DETAILS too short: {} bytes", bytes.length);
++            return null;
++        }
++
++        final ByteBuffer buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
++        final int dataEnd = bytes.length - 4; // strip CRC32
++
++        // bytes 0-3: workout start timestamp (also the first lap start)
++        final long startTs = buf.getInt(0) & 0xFFFFFFFFL;
++        final long maxTs = startTs + 7200L; // 2-hour upper bound for timestamp scan
++
++        // Phase 1: collect block-start offsets by scanning for in-workout timestamps.
++        // The first lap-start record is always at offset 15; swim/rest blocks follow from 20.
++        final List<Integer> blockOffsets = new ArrayList<>();
++        blockOffsets.add(15);
++        for (int i = 20; i <= dataEnd - 4; i++) {
++            final long val = buf.getInt(i) & 0xFFFFFFFFL;
++            if (val >= startTs && val <= maxTs) {
++                if (i - blockOffsets.get(blockOffsets.size() - 1) >= 4) {
++                    blockOffsets.add(i);
++                }
++            }
++        }
++
++        if (blockOffsets.size() < 2) {
++            LOG.warn("Pool swimming DETAILS: no lap blocks found");
++            return null;
++        }
++
++        // Phase 2: decode each block.
++        final List<WorkoutDetailRecord> records = new ArrayList<>();
++        // Tracks the start of the lap currently being decoded.
++        long currentLapStartTs = startTs;
++
++        for (int bi = 1; bi < blockOffsets.size(); bi++) {
++            final int offset = blockOffsets.get(bi);
++            final int nextOffset = (bi + 1 < blockOffsets.size())
++                    ? blockOffsets.get(bi + 1) : dataEnd;
++            final int blockSize = nextOffset - offset;
++
++            if (blockSize < 5) {
++                LOG.warn("Pool swimming DETAILS: block at {} too small ({} bytes), skipping",
++                        offset, blockSize);
++                continue;
++            }
++
++            final long blockTs = buf.getInt(offset) & 0xFFFFFFFFL;
++
++            if (blockSize == 10) {
++                // Rest block: marks a wall-rest after the preceding swim lap.
++                // Emit a REST segment starting at the current lap-start (= swim-lap end).
++                // currentLapStartTs is left unchanged so the next swim block correctly
++                // measures its lap duration from the rest-block timestamp.
++                final WorkoutDetailRecord restRec = new WorkoutDetailRecord();
++                restRec.ts = (int) currentLapStartTs;
++                restRec.segmentStart = true;
++                restRec.segmentIntensity = ActivityTrack.SegmentIntensity.REST;
++                records.add(restRec);
++            } else {
++                // Swim-lap block.
++                // Per-block layout (relative to block start):
++                //   +0-3: lap end timestamp (LE uint32) — also the next lap start
++                //   +4:   swim style (uint8: 1=freestyle, 2=backstroke, 3=breaststroke, 4=butterfly)
++                //   +5-6: uint16 LE — not yet decoded
++                //   +7:   stroke count for this lap (uint8)
++                //   +8..: remaining metadata (variable; mostly zeroed)
++                //   ..  : HR array — contiguous bytes in [60, 220] bpm
++                //   N-1:  flag (0x00 = no rest follows, 0x01 = rest block follows)
++                final long lapEndTs = blockTs;
++                final int lapDurationSec = (int) (lapEndTs - currentLapStartTs);
++
++                if (lapDurationSec <= 0) {
++                    LOG.warn("Pool swimming DETAILS: non-positive lap duration at offset {}: {}s",
++                            offset, lapDurationSec);
++                    currentLapStartTs = lapEndTs;
++                    continue;
++                }
++
++                final int strokeCount = (offset + 7 < bytes.length)
++                        ? bytes[offset + 7] & 0xFF : 0;
++
++                // Locate HR data: first run of >= 10 consecutive bytes in [60, 220].
++                int hrStart = -1;
++                int runStart = -1;
++                int runLen = 0;
++                final int flagByteOffset = offset + blockSize - 1;
++                for (int j = offset + 4; j < flagByteOffset; j++) {
++                    final int b = bytes[j] & 0xFF;
++                    if (b >= 60 && b <= 220) {
++                        if (runStart < 0) runStart = j;
++                        if (++runLen >= 10 && hrStart < 0) {
++                            hrStart = runStart;
++                        }
++                    } else {
++                        runStart = -1;
++                        runLen = 0;
++                    }
++                }
++
++                // Segment-start record for this lap.
++                final WorkoutDetailRecord segStart = new WorkoutDetailRecord();
++                segStart.ts = (int) currentLapStartTs;
++                segStart.segmentStart = true;
++                segStart.segmentIntensity = ActivityTrack.SegmentIntensity.ACTIVE;
++                segStart.segmentStrokes = strokeCount > 0 ? strokeCount : null;
++                records.add(segStart);
++
++                // HR records: timestamps distributed evenly across the lap duration.
++                if (hrStart >= 0) {
++                    final int hrCount = flagByteOffset - hrStart;
++                    for (int i = 0; i < hrCount; i++) {
++                        final int hr = bytes[hrStart + i] & 0xFF;
++                        if (hr < 30 || hr > 220) {
++                            continue;
++                        }
++                        final int hrTs = (int) (currentLapStartTs
++                                + (long) i * lapDurationSec / hrCount);
++                        final WorkoutDetailRecord hrRec = new WorkoutDetailRecord();
++                        hrRec.ts = hrTs;
++                        hrRec.hr = hr;
++                        records.add(hrRec);
++                    }
++                } else {
++                    LOG.debug("Pool swimming DETAILS: no HR data in lap block at offset {}", offset);
++                }
++
++                currentLapStartTs = lapEndTs;
++            }
++        }
++
++        return records.isEmpty() ? null : records;
++    }
+ }
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutGpsParser.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutGpsParser.java
+index dc666060..b578a185 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutGpsParser.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutGpsParser.java
+@@ -91,7 +91,7 @@ public class WorkoutGpsParser extends XiaomiActivityParser {
+         final byte[] header = new byte[headerSize];
+         buf.get(header);
+ 
+-        LOG.debug("Workout gps Header: {}", GB.hexdump(header));
++        LOG.debug("Workout gps Header: {}", GB.lazyHexdump(header));
+ 
+         if ((buf.limit() - buf.position()) % sampleSize != 0) {
+             LOG.warn("Remaining data in the buffer is not a multiple of {}", sampleSize);
+@@ -107,7 +107,7 @@ public class WorkoutGpsParser extends XiaomiActivityParser {
+                 final float latitude = buf.getFloat();
+ 
+                 final ActivityPoint ap = new ActivityPoint(new Date(ts * 1000L));
+-                ap.setLocation(new GPSCoordinate(longitude, latitude, 0));
++                ap.setLocation(new GPSCoordinate(longitude, latitude)); // v1 carries no altitude
+                 activityTrack.addTrackPoint(ap);
+                 LOG.trace("ActivityPoint V1: ts={} lon={} lat={}", ts, longitude, latitude);
+             }
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutSummaryParser.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutSummaryParser.java
+index 00785fb3..2efe96b6 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutSummaryParser.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutSummaryParser.java
+@@ -16,7 +16,6 @@
+     along with this program.  If not, see <https://www.gnu.org/licenses/>. */
+ package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.activity.impl;
+ 
+-import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.ACTIVE_SCORE;
+ import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.ACTIVE_SECONDS;
+ import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.ALTITUDE_AVG;
+ import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.ALTITUDE_MAX;
+@@ -72,6 +71,7 @@ import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.
+ import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.THROWS_LOW;
+ import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.THROWS_MEDIUM;
+ import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.JUMPS;
++import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.JUMP_ROPE_INTERRUPTIONS;
+ import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.JUMP_RATE_AVG;
+ import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.JUMP_RATE_MAX;
+ import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.SWIM_STYLE;
+@@ -137,6 +137,12 @@ import nodomain.freeyourgadget.gadgetbridge.util.GB;
+ public class WorkoutSummaryParser extends XiaomiActivityParser implements ActivitySummaryParser {
+     private static final Logger LOG = LoggerFactory.getLogger(WorkoutSummaryParser.class);
+ 
++    private final Context context;
++
++    public WorkoutSummaryParser(final Context context) {
++        this.context = context;
++    }
++
+     @Override
+     public boolean parse(final Context context, final GBDevice gbDevice, final XiaomiActivityFileId fileId, final byte[] bytes) {
+         BaseActivitySummary summary = new BaseActivitySummary();
+@@ -272,7 +278,7 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+         }
+ 
+         if (parser != null) {
+-            parser.parse(summary, buf);
++            parser.parse(context, summary, buf);
+         }
+ 
+         return summary;
+@@ -294,6 +300,10 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+             case 10:
+                 headerSize = 6;
+                 break;
++            case 11:
++            case 12:  // Smart Band 11
++                headerSize = 7;
++                break;
+             default:
+                 LOG.warn("Unable to parse freestyle summary version {}", fileId.getVersion());
+                 return null;
+@@ -329,10 +339,16 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+             builder.addInt(TIME_GOAL, UNIT_SECONDS);
+             builder.addShort(CALORIES_GOAL, UNIT_KCAL);
+         } else {
++            if (version >= 11) {
++                builder.addUnknown(5); // reserved (5 bytes)
++            }
+             builder.addShort(CALORIES_TOTAL, UNIT_KCAL);
+             builder.addUnknown(4); // activeSeconds again?, UNIT_SECONDS
+             builder.addFloat(TRAINING_EFFECT_ANAEROBIC, UNIT_NONE);
+             builder.addUnknown(1);
++            if (version >= 11) {
++                builder.addUnknown(5); // reserved (5 bytes)
++            }
+             builder.addShort(XIAOMI_WORKOUT_TYPE, XIAOMI_WORKOUT_TYPE);
+             builder.addUnknown(2);
+             builder.addInt(TIME_GOAL, UNIT_SECONDS);
+@@ -428,47 +444,15 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+     @Nullable
+     private XiaomiSimpleActivityParser getOutdoorWalkingV1Parser(final XiaomiActivityFileId fileId) {
+         final int version = fileId.getVersion();
+-        final int headerSize;
+         switch (version) {
+             case 3:   // Mi Watch Color Sport
+                 return getOutdoorV3Parser(true);
+-            case 4:
+-                headerSize = 4;
+-                break;
++            case 4:   // Redmi Watch 2 Lite
++                return getOutdoorV3Parser(5, true, false);
+             default:
+                 LOG.warn("Unable to parse outdoor walking v1 summary version {}", fileId.getVersion());
+                 return null;
+         }
+-
+-        final XiaomiSimpleActivityParser.Builder builder = new XiaomiSimpleActivityParser.Builder();
+-        builder.setHeaderSize(headerSize);
+-        builder.addInt(TIME_START, UNIT_UNIX_EPOCH_SECONDS);
+-        builder.addInt(TIME_END, UNIT_UNIX_EPOCH_SECONDS);
+-        builder.addInt(ACTIVE_SECONDS, UNIT_SECONDS);
+-        builder.addInt(DISTANCE_METERS, UNIT_METERS);
+-        builder.addInt(CALORIES_BURNT, UNIT_KCAL);
+-        builder.addInt(PACE_MAX, UNIT_SECONDS_PER_M);
+-        builder.addInt(PACE_MIN, UNIT_SECONDS_PER_M);
+-        builder.addUnknown(4);
+-        builder.addInt(STEPS, UNIT_STEPS);
+-        builder.addUnknown(2); // pace?
+-        builder.addByte(HR_AVG, UNIT_BPM);
+-        builder.addByte(HR_MAX, UNIT_BPM);
+-        builder.addByte(HR_MIN, UNIT_BPM);
+-        // FIXME identify field lengths to align with the header
+-        builder.addUnknown(20);
+-        builder.addFloat(TRAINING_EFFECT_ANAEROBIC, UNIT_NONE);
+-        builder.addUnknown(9);
+-        builder.addByte(RECOVERY_TIME, UNIT_SECONDS);
+-        builder.addUnknown(2);
+-        builder.addInt(HR_ZONE_EXTREME, UNIT_SECONDS);
+-        builder.addInt(HR_ZONE_ANAEROBIC, UNIT_SECONDS);
+-        builder.addInt(HR_ZONE_AEROBIC, UNIT_SECONDS);
+-        builder.addInt(HR_ZONE_FAT_BURN, UNIT_SECONDS);
+-        builder.addInt(HR_ZONE_WARM_UP, UNIT_SECONDS);
+-        builder.addInt(TIME_GOAL, UNIT_SECONDS);
+-
+-        return builder.build();
+     }
+ 
+     @Nullable
+@@ -564,8 +548,8 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+             builder.addUnknown(7);
+             builder.addShort(ActivitySummaryEntries.PROJECTED_TIME_5KM, UNIT_SECONDS);
+             builder.addShort(ActivitySummaryEntries.PROJECTED_TIME_10KM, UNIT_SECONDS);
+-            builder.addShort(ActivitySummaryEntries.PROJECTED_TIME_MARATHON, UNIT_SECONDS);
+             builder.addShort(ActivitySummaryEntries.PROJECTED_TIME_HALF_MARATHON, UNIT_SECONDS);
++            builder.addShort(ActivitySummaryEntries.PROJECTED_TIME_MARATHON, UNIT_SECONDS);
+             builder.addByte(VITALITY_GAIN, UNIT_NONE);
+             builder.addUnknown(18);
+             builder.addShort(AVG_GROUND_CONTACT_TIME, UNIT_MILLISECONDS);
+@@ -577,8 +561,9 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+             builder.addUnknown(46);
+             builder.addShort(WORKOUT_LOAD, UNIT_NONE);
+             builder.addUnknown(15);
+-            builder.addShort(ACTIVE_SCORE, UNIT_NONE);
+-            builder.addUnknown(17);
++            // Same spacing after the load as the v6 tail, where the vitality byte matches the watch.
++            builder.addByte(VITALITY_GAIN, UNIT_NONE);
++            builder.addUnknown(18);
+             builder.addShort(AVG_GROUND_CONTACT_TIME, UNIT_MILLISECONDS);
+             builder.addShort(MIN_GROUND_CONTACT_TIME, UNIT_MILLISECONDS);
+             builder.addUnknown(6);
+@@ -824,6 +809,26 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+         builder.addInt(HR_ZONE_AEROBIC, UNIT_SECONDS);
+         builder.addInt(HR_ZONE_FAT_BURN, UNIT_SECONDS);
+         builder.addInt(HR_ZONE_WARM_UP, UNIT_SECONDS);
++        if (version >= 6) {
++            // Checked on an elliptical v6 summary: total calories 774 against 678 active,
++            // active time 1795 s equal to the duration, anaerobic effect 0.3, load 96,
++            // vitality 3. The body tiles to its 79 bytes.
++            builder.addShort(CALORIES_TOTAL, UNIT_KCAL);
++            builder.addUnknown(4); // active time again
++            builder.addFloat(TRAINING_EFFECT_ANAEROBIC, UNIT_NONE);
++            builder.addUnknown(1); // reserved (1 byte)
++            // Route byte, as in outdoor cycling: 8 more bytes follow 0xFC, 0xFD or 0xFF.
++            builder.addUnknown(1);
++            builder.addUnknownIfPreviousByte(8, route -> route == 0xFC || route == 0xFD || route == 0xFF);
++            builder.addUnknown(1); // reserved (1 byte)
++            builder.addInt(TIME_GOAL, UNIT_SECONDS);
++            builder.addShort(CALORIES_GOAL, UNIT_KCAL);
++            builder.addShort(CADENCE_GOAL, UNIT_SPM);
++            builder.addShort(WORKOUT_LOAD, UNIT_NONE);
++            builder.addUnknown(1); // reserved (1 byte)
++            builder.addByte(VITALITY_GAIN, UNIT_NONE);
++            builder.addUnknown(1); // reserved (1 byte)
++        }
+ 
+         return builder.build();
+     }
+@@ -903,13 +908,22 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+             builder.addByte(ActivitySummaryEntries.GROUP_COUNT, UNIT_NONE);
+             builder.addUnknown(4);
+             builder.addFloat(TRAINING_EFFECT_ANAEROBIC, UNIT_NONE);
+-            builder.addUnknown(3);
++            builder.addUnknown(1);
++            if (version >= 8) {
++                // reserved (5 bytes). With it the v8 body tiles to its 108 bytes and the
++                // workout load of a rowing v8 file reads 2 instead of 0.
++                builder.addUnknown(5);
++            }
++            builder.addUnknown(2);
+             builder.addInt(TIME_GOAL, UNIT_SECONDS);
+             builder.addShort(CALORIES_GOAL, UNIT_KCAL);
+             builder.addShort(ActivitySummaryEntries.GOAL_COUNT, UNIT_NONE);
+             builder.addShort(WORKOUT_LOAD, UNIT_NONE);
+             builder.addUnknown(1);
+             builder.addByte(VITALITY_GAIN, UNIT_NONE);
++            if (version >= 8) {
++                builder.addUnknown(3); // reserved (3 bytes)
++            }
+         } else {
+             builder.addUnknown(4);
+         }
+@@ -933,6 +947,9 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+             case 11:
+                 headerSize = 9;
+                 break;
++            case 13:
++                headerSize = 12;
++                break;
+             default:
+                 LOG.warn("Unable to parse treadmill summary version {}", fileId.getVersion());
+                 return null;
+@@ -990,6 +1007,10 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+             builder.addUnknown(7); // reserved (7 bytes)
+             builder.addByte(VITALITY_GAIN, UNIT_NONE); // vitality
+         }
++        if (version >= 12) {
++            builder.addUnknown(5); // reserved (5 bytes)
++            builder.addUnknown(20); // reserved (20 bytes)
++        }
+         if (version >= 11) {
+             // Trailing zone verified across four captured v11 treadmill workouts:
+             //   distance goal:    4000 / 4000 / 2500 / 3000 m  (matches user-set goals)
+@@ -999,7 +1020,11 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+             builder.addShort(CALORIES_TOTAL, UNIT_KCAL);
+             builder.addUnknown(4);
+             builder.addFloat(TRAINING_EFFECT_ANAEROBIC, UNIT_NONE);
+-            builder.addUnknown(5);
++            builder.addUnknown(1);
++            if (version >= 12) {
++                builder.addUnknown(5); // reserved (5 bytes)
++            }
++            builder.addUnknown(4);
+             builder.addInt(TIME_GOAL, UNIT_SECONDS);
+             builder.addShort(CALORIES_GOAL, UNIT_KCAL);
+             builder.addInt(DISTANCE_GOAL, UNIT_METERS);
+@@ -1014,8 +1039,8 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+             builder.addUnknown(7);
+             builder.addShort(ActivitySummaryEntries.PROJECTED_TIME_5KM, UNIT_SECONDS);
+             builder.addShort(ActivitySummaryEntries.PROJECTED_TIME_10KM, UNIT_SECONDS);
+-            builder.addShort(ActivitySummaryEntries.PROJECTED_TIME_MARATHON, UNIT_SECONDS);
+             builder.addShort(ActivitySummaryEntries.PROJECTED_TIME_HALF_MARATHON, UNIT_SECONDS);
++            builder.addShort(ActivitySummaryEntries.PROJECTED_TIME_MARATHON, UNIT_SECONDS);
+             builder.addByte(VITALITY_GAIN, UNIT_NONE);
+             builder.addUnknown(18);
+             builder.addShort(AVG_GROUND_CONTACT_TIME, UNIT_MILLISECONDS);
+@@ -1073,8 +1098,20 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+      * decode the captured files byte for byte.
+      */
+     private XiaomiSimpleActivityParser getOutdoorV3Parser(final boolean withSteps) {
++        return getOutdoorV3Parser(4, withSteps, true);
++    }
++
++    /**
++     * The v3 layout, also used by version 4 of the outdoor walking v1 summary (Redmi Watch 2 Lite),
++     * which has a 5-byte header and 18 trailing bytes that are always 0. That watch flags the
++     * aerobic training effect, VO2 max and recovery time as not valid and fills them with
++     * constants (aerobic training effect 50.0, recovery 1), so they are skipped when
++     * {@code withTrainingEffect} is false.
++     */
++    private XiaomiSimpleActivityParser getOutdoorV3Parser(final int headerSize, final boolean withSteps,
++                                                          final boolean withTrainingEffect) {
+         final XiaomiSimpleActivityParser.Builder builder = new XiaomiSimpleActivityParser.Builder();
+-        builder.setHeaderSize(4);
++        builder.setHeaderSize(headerSize);
+         builder.addInt(TIME_START, UNIT_UNIX_EPOCH_SECONDS);
+         builder.addInt(TIME_END, UNIT_UNIX_EPOCH_SECONDS);
+         builder.addInt(ACTIVE_SECONDS, UNIT_SECONDS);
+@@ -1095,10 +1132,14 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+         builder.addFloat(ALTITUDE_AVG, UNIT_METERS);
+         builder.addFloat(ALTITUDE_MAX, UNIT_METERS);
+         builder.addFloat(ALTITUDE_MIN, UNIT_METERS);
+-        builder.addFloat(TRAINING_EFFECT_AEROBIC, UNIT_NONE);
+-        builder.addByte(MAXIMUM_OXYGEN_UPTAKE, UNIT_ML_KG_MIN);
+-        builder.addUnknown(1); // energy consumed
+-        builder.addShort(RECOVERY_TIME, UNIT_HOURS);
++        if (withTrainingEffect) {
++            builder.addFloat(TRAINING_EFFECT_AEROBIC, UNIT_NONE);
++            builder.addByte(MAXIMUM_OXYGEN_UPTAKE, UNIT_ML_KG_MIN);
++            builder.addUnknown(1); // reserved (1 byte)
++            builder.addShort(RECOVERY_TIME, UNIT_HOURS);
++        } else {
++            builder.addUnknown(8);
++        }
+         builder.addInt(HR_ZONE_EXTREME, UNIT_SECONDS);
+         builder.addInt(HR_ZONE_ANAEROBIC, UNIT_SECONDS);
+         builder.addInt(HR_ZONE_AEROBIC, UNIT_SECONDS);
+@@ -1120,6 +1161,9 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+             case 5:
+                 headerSize = 5;
+                 break;
++            case 7:
++                headerSize = 6;
++                break;
+             default:
+                 LOG.warn("Unable to parse jump roping summary version {}", fileId.getVersion());
+                 return null;
+@@ -1146,7 +1190,10 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+         builder.addInt(HR_ZONE_AEROBIC, UNIT_SECONDS);
+         builder.addInt(HR_ZONE_FAT_BURN, UNIT_SECONDS);
+         builder.addInt(HR_ZONE_WARM_UP, UNIT_SECONDS);
+-        builder.addUnknown(2);
++        if (version >= 7) {
++            builder.addUnknown(5); // reserved (5 bytes)
++        }
++        builder.addShort(CALORIES_TOTAL, UNIT_KCAL);
+         builder.addInt(JUMPS, UNIT_JUMPS);
+         builder.addShort(JUMP_RATE_AVG, UNIT_JUMPS_PER_MINUTE);
+         builder.addUnknown(2);
+@@ -1159,10 +1206,15 @@ public class WorkoutSummaryParser extends XiaomiActivityParser implements Activi
+             builder.addUnknown(27);
+             builder.addUnknown(4); // activeSeconds again?, UNIT_SECONDS
+             builder.addFloat(TRAINING_EFFECT_ANAEROBIC, UNIT_NONE);
+-            builder.addUnknown(3);
++            builder.addUnknown(1);
++            if (version >= 7) {
++                builder.addUnknown(5); // reserved (5 bytes)
++            }
++            builder.addUnknown(2);
+             builder.addInt(TIME_GOAL, UNIT_SECONDS);
+             builder.addShort(CALORIES_GOAL, UNIT_KCAL);
+-            builder.addInt("configuredJumpsGoal", UNIT_JUMPS);
++            builder.addShort("configuredJumpsGoal", UNIT_JUMPS);
++            builder.addShort(JUMP_ROPE_INTERRUPTIONS, UNIT_NONE);
+             builder.addShort(WORKOUT_LOAD, UNIT_NONE);
+             builder.addUnknown(1);
+             builder.addByte(VITALITY_GAIN, UNIT_NONE); // vitality, UNIT_NONE
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/XiaomiSimpleActivityParser.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/XiaomiSimpleActivityParser.java
+index 71a6a0ab..9a5188e8 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/XiaomiSimpleActivityParser.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/XiaomiSimpleActivityParser.java
+@@ -16,6 +16,8 @@
+     along with this program.  If not, see <https://www.gnu.org/licenses/>. */
+ package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.activity.impl;
+ 
++import android.content.Context;
++
+ import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.SWIM_STYLE;
+ import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.TIME_END;
+ import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.TIME_START;
+@@ -36,7 +38,6 @@ import java.util.Objects;
+ import java.util.Set;
+ import java.util.function.IntPredicate;
+ 
+-import nodomain.freeyourgadget.gadgetbridge.GBApplication;
+ import nodomain.freeyourgadget.gadgetbridge.activities.workouts.entries.ActivitySummaryProgressEntry;
+ import nodomain.freeyourgadget.gadgetbridge.devices.xiaomi.XiaomiWorkoutType;
+ import nodomain.freeyourgadget.gadgetbridge.entities.BaseActivitySummary;
+@@ -67,13 +68,13 @@ public class XiaomiSimpleActivityParser {
+         this.dataEntries = dataEntries;
+     }
+ 
+-    public void parse(final BaseActivitySummary summary, final ByteBuffer buf) {
++    public void parse(final Context context, final BaseActivitySummary summary, final ByteBuffer buf) {
+         final ActivitySummaryData summaryData = new ActivitySummaryData();
+ 
+         final byte[] header = new byte[headerSize];
+         buf.get(header);
+ 
+-        LOG.debug("Header: {}", GB.hexdump(header));
++        LOG.trace("Header: {}", GB.lazyHexdump(header));
+ 
+         final Map<String, Number> hrZones = new HashMap<>(5);
+ 
+@@ -85,11 +86,11 @@ public class XiaomiSimpleActivityParser {
+             final Number value = dataEntry.get(buf);
+             final int fieldSize = buf.position() - before;
+             if (value == null) {
+-                LOG.debug("Field {} = {} unknown bytes, skipping", i, fieldSize);
++                LOG.trace("Field {} = {} unknown bytes, skipping", i, fieldSize);
+                 continue;
+             }
+ 
+-            LOG.debug("Field {} = {} as {} ({}b)", i, value, dataEntry, fieldSize);
++            LOG.trace("Field {} = {} as {} ({}b)", i, value, dataEntry, fieldSize);
+ 
+             // Each bit in the header marks whether the data is valid or not, in order of the fields
+             final boolean validData = (header[i / 8] & (1 << (7 - (i % 8)))) != 0;
+@@ -153,8 +154,8 @@ public class XiaomiSimpleActivityParser {
+                     final int zoneTime = Objects.requireNonNull(hrZones.get(zoneKey)).intValue();
+ 
+                     final int resolvedColor;
+-                    if (zoneColor != 0 && GBApplication.getContext() != null) {
+-                        resolvedColor = GBApplication.getContext().getResources().getColor(zoneColor);
++                    if (zoneColor != 0) {
++                        resolvedColor = context.getResources().getColor(zoneColor);
+                     } else {
+                         resolvedColor = 0;
+                     }
+@@ -239,13 +240,15 @@ public class XiaomiSimpleActivityParser {
+             return this;
+         }
+ 
++        /** Unsigned 16-bit value. */
+         public Builder addShort(final String key, final String unit) {
+-            dataEntries.add(new XiaomiSimpleDataEntry(key, unit, ByteBuffer::getShort));
++            dataEntries.add(new XiaomiSimpleDataEntry(key, unit, buf -> buf.getShort() & 0xffff));
+             return this;
+         }
+ 
++        /** Unsigned 16-bit value. */
+         public Builder addShort(final String key, final String unit, final double multiplier) {
+-            dataEntries.add(new XiaomiSimpleDataEntry(key, unit, ByteBuffer::getShort, multiplier));
++            dataEntries.add(new XiaomiSimpleDataEntry(key, unit, buf -> buf.getShort() & 0xffff, multiplier));
+             return this;
+         }
+ 
+diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/XiaomiActivityParserTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/XiaomiActivityParserTest.java
+index 7bf1a353..81cca83a 100644
+--- a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/XiaomiActivityParserTest.java
++++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/XiaomiActivityParserTest.java
+@@ -17,7 +17,7 @@ public class XiaomiActivityParserTest extends TestBase {
+         final byte[] data = Files.readAllBytes(Paths.get("/storage/activity.bin"));
+         final byte[] fileIdBytes = Arrays.copyOfRange(data, 0, 7);
+         final XiaomiActivityFileId fileId = XiaomiActivityFileId.from(fileIdBytes);
+-        final XiaomiActivityParser parser = XiaomiActivityParser.create(fileId);
++        final XiaomiActivityParser parser = XiaomiActivityParser.create(fileId, app);
+ 
+         parser.parse(null, null, fileId, data);
+     }
+diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/DailySummaryParserTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/DailySummaryParserTest.java
+index 2178971d..39331712 100644
+--- a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/DailySummaryParserTest.java
++++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/DailySummaryParserTest.java
+@@ -17,14 +17,17 @@
+ package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.activity.impl;
+ 
+ import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
+ import static org.junit.Assert.assertNotNull;
+ import static org.junit.Assert.assertNull;
++import static org.junit.Assert.assertTrue;
+ 
+ import org.junit.Test;
+ 
+ import java.nio.ByteBuffer;
+ import java.nio.ByteOrder;
+ import java.util.Arrays;
++import java.util.Base64;
+ import java.util.Date;
+ 
+ import nodomain.freeyourgadget.gadgetbridge.entities.XiaomiDailySummarySample;
+@@ -362,4 +365,31 @@ public class DailySummaryParserTest {
+         assertNull(s.getCalories());
+         assertNull(s.getSpo2Avg());
+     }
++
++    /** Smart Band 11, 27 Nov 2026: the band sent this for a finished day, every bit clear. */
++    private static final String V5_EMPTY_BITMAP_27NOV = "8LkIawQFAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABEKXpa";
++
++    /** Smart Band 11 NFC, 26 Nov 2026, 554 steps. */
++    private static final String V5_26NOV = "AAYHayAFAQD//PgcKgIAAIgASjhkyJgHazewOAdrRxgsBwEDAIgAAAAAYzILB2tacxsHa14AAAAAAAAAABEAAQtE33WH";
++
++    @Test
++    public void v5_emptyBitmap_isNotStored() {
++        final byte[] bytes = Base64.getDecoder().decode(V5_EMPTY_BITMAP_27NOV);
++        final XiaomiActivityFileId fileId = XiaomiActivityFileId.from(bytes);
++
++        assertFalse(DailySummaryParser.hasValidField(fileId, bytes));
++        // returns before opening the database, so no device or context is needed
++        assertTrue(new DailySummaryParser().parse(null, null, fileId, bytes));
++    }
++
++    @Test
++    public void v5_capturedDay_hasValidFields() {
++        final byte[] bytes = Base64.getDecoder().decode(V5_26NOV);
++        final XiaomiActivityFileId fileId = XiaomiActivityFileId.from(bytes);
++
++        assertTrue(DailySummaryParser.hasValidField(fileId, bytes));
++        final XiaomiDailySummarySample s = DailySummaryParser.decode(fileId, bytes);
++        assertNotNull(s);
++        assertEquals(Integer.valueOf(554), s.getSteps());
++    }
+ }
+diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/ManualSamplesParserTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/ManualSamplesParserTest.java
+index ad87d449..df602b60 100644
+--- a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/ManualSamplesParserTest.java
++++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/ManualSamplesParserTest.java
+@@ -62,6 +62,52 @@ public class ManualSamplesParserTest {
+         assertEquals(27, stress27.get(0).getValue().intValue());
+     }
+ 
++    // Redmi Watch 5 Active: 0xe0 header, manual measurements taken on the watch
++    private static final String RW5A_SPO2_97_PACKET = "ede3016bf4011800e0ede3016b0261356c8e23";
++    private static final String RW5A_STRESS_30_PACKET = "34e4016bf4011800e034e4016b031e08099fae";
++    private static final String RW5A_HR_98_PACKET = "44e4016bf4011800e044e4016b0162f08164c8";
++    private static final String RW5A_HR_106_PACKET = "64e4016bf4011800e064e4016b016a6a32d649";
++
++    @Test
++    public void decodeVersion1RedmiWatch5Active() {
++        final List<XiaomiManualSample> spo2 = decode(RW5A_SPO2_97_PACKET);
++        assertNotNull(spo2);
++        assertEquals(1, spo2.size());
++        assertEquals(XiaomiManualSampleProvider.TYPE_SPO2, spo2.get(0).getType().intValue());
++        assertEquals(97, spo2.get(0).getValue().intValue());
++        assertEquals(0x6B01E3EDL * 1000, spo2.get(0).getTimestamp());
++
++        final List<XiaomiManualSample> stress = decode(RW5A_STRESS_30_PACKET);
++        assertNotNull(stress);
++        assertEquals(1, stress.size());
++        assertEquals(XiaomiManualSampleProvider.TYPE_STRESS, stress.get(0).getType().intValue());
++        assertEquals(30, stress.get(0).getValue().intValue());
++
++        final List<XiaomiManualSample> hr98 = decode(RW5A_HR_98_PACKET);
++        assertNotNull(hr98);
++        assertEquals(1, hr98.size());
++        assertEquals(XiaomiManualSampleProvider.TYPE_HR, hr98.get(0).getType().intValue());
++        assertEquals(98, hr98.get(0).getValue().intValue());
++    }
++
++    @Test
++    public void decodeVersion1HeartRateAbove100() {
++        final List<XiaomiManualSample> samples = decode(RW5A_HR_106_PACKET);
++
++        assertNotNull(samples);
++        assertEquals(1, samples.size());
++        assertEquals(XiaomiManualSampleProvider.TYPE_HR, samples.get(0).getType().intValue());
++        assertEquals(106, samples.get(0).getValue().intValue());
++    }
++
++    @Test
++    public void decodeVersion1RejectsOutOfRangeHeartRate() {
++        final byte[] packet = GB.hexStringToByteArray(RW5A_HR_98_PACKET);
++        packet[14] = (byte) 0xff;
++
++        assertNull(decode(packet));
++    }
++
+     @Test
+     public void decodeVersion1RejectsUnknownHeader() {
+         final byte[] packet = GB.hexStringToByteArray(SPO2_97_PACKET);
+@@ -86,6 +132,60 @@ public class ManualSamplesParserTest {
+         assertNull(decode(packet));
+     }
+ 
++    /// 7-byte file id, padding byte, the given records, 4-byte CRC (not checked by the decoder).
++    private static byte[] version2(final String records) {
++        return GB.hexStringToByteArray("00000000000000" + "00" + records + "00000000");
++    }
++
++    @Test
++    public void decodeVersion2() {
++        final List<XiaomiManualSample> samples = ManualSamplesParser.decodeVersion2(version2(
++                "8A90A965" + "12" + "63" +
++                "C793A965" + "13" + "00" +
++                "9698A965" + "13" + "1C" +
++                "E79CA965" + "44" + "5A0E0000"));
++
++        assertEquals(3, samples.size());
++        assertEquals(XiaomiManualSampleProvider.TYPE_SPO2, samples.get(0).getType().intValue());
++        assertEquals(99, samples.get(0).getValue().intValue());
++        assertEquals(0x65A9908AL * 1000, samples.get(0).getTimestamp());
++        assertEquals(XiaomiManualSampleProvider.TYPE_STRESS, samples.get(1).getType().intValue());
++        assertEquals(28, samples.get(1).getValue().intValue());
++        assertEquals(XiaomiManualSampleProvider.TYPE_TEMPERATURE, samples.get(2).getType().intValue());
++        assertEquals(0x0E5A, samples.get(2).getValue().intValue());
++    }
++
++    @Test
++    public void decodeVersion2TwoByteValueIsStoredUnderTheOneByteType() {
++        final List<XiaomiManualSample> samples = ManualSamplesParser.decodeVersion2(version2(
++                "8A90A965" + "21" + "4800"));
++
++        assertEquals(1, samples.size());
++        assertEquals(XiaomiManualSampleProvider.TYPE_HR, samples.get(0).getType().intValue());
++        assertEquals(72, samples.get(0).getValue().intValue());
++    }
++
++    @Test
++    public void decodeVersion2SkipsUnknownTypesByTheirLength() {
++        final List<XiaomiManualSample> samples = ManualSamplesParser.decodeVersion2(version2(
++                "8A90A965" + "65" + "780050003C00" +
++                "9698A965" + "12" + "62"));
++
++        assertEquals(1, samples.size());
++        assertEquals(XiaomiManualSampleProvider.TYPE_SPO2, samples.get(0).getType().intValue());
++        assertEquals(98, samples.get(0).getValue().intValue());
++    }
++
++    @Test
++    public void decodeVersion2KeepsSamplesBeforeATruncatedRecord() {
++        final List<XiaomiManualSample> samples = ManualSamplesParser.decodeVersion2(version2(
++                "8A90A965" + "12" + "63" +
++                "9698A965" + "44" + "5A0E"));
++
++        assertEquals(1, samples.size());
++        assertEquals(99, samples.get(0).getValue().intValue());
++    }
++
+     private static List<XiaomiManualSample> decode(final String hex) {
+         return decode(GB.hexStringToByteArray(hex));
+     }
+diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutDetailsParserTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutDetailsParserTest.java
+index 38a5c12f..ef121bb6 100644
+--- a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutDetailsParserTest.java
++++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutDetailsParserTest.java
+@@ -17,8 +17,10 @@
+ package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.activity.impl;
+ 
+ import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
+ import static org.junit.Assert.assertNotNull;
+ import static org.junit.Assert.assertNull;
++import static org.junit.Assert.assertTrue;
+ 
+ import org.junit.Test;
+ 
+@@ -29,6 +31,7 @@ import java.util.List;
+ 
+ import nodomain.freeyourgadget.gadgetbridge.model.ActivityPoint;
+ import nodomain.freeyourgadget.gadgetbridge.model.ActivityTrack;
++import nodomain.freeyourgadget.gadgetbridge.model.GPSCoordinate;
+ import nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.activity.XiaomiActivityFileId;
+ import nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.activity.impl.WorkoutDetailsParser.WorkoutDetailRecord;
+ import nodomain.freeyourgadget.gadgetbridge.util.CheckSums;
+@@ -670,12 +673,11 @@ public class WorkoutDetailsParserTest {
+      * Build a treadmill-v5 DETAILS payload. Distinct signature on the same version 5 as the
+      * cycling layout, so it needs its own builder. Single segment, no record-count field in
+      * the 115-byte header (parser falls back to consuming the whole buffer); start ts lives at
+-     * header offset 2. Each record is 8 bytes: [reserved][hr][reserved][speed][4×reserved],
+-     * where speed is in units of 0.1 km/h.
++     * header offset 2.
+      *
+-     * @param records each element is {hr, speed01kmh}
++     * @param records 8-byte records as hex
+      */
+-    private static byte[] buildTreadmillV5Bytes(final int startTs, final int[][] records) {
++    private static byte[] buildTreadmillV5Bytes(final int startTs, final String... records) {
+         final byte[] signature = {(byte) 0xEC, (byte) 0xCC, (byte) 0x80, (byte) 0x28, (byte) 0x06};
+         final int segmentHeaderSize = 115;
+         final int recordSize = 8;
+@@ -692,12 +694,8 @@ public class WorkoutDetailsParserTest {
+         ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN).putInt(2, startTs);
+         buf.put(hdr);
+ 
+-        for (final int[] rec : records) {
+-            buf.put((byte) 0);          // reserved
+-            buf.put((byte) rec[0]);     // hr
+-            buf.put((byte) 0);          // reserved
+-            buf.put((byte) rec[1]);     // speed (0.1 km/h)
+-            buf.putInt(0);              // reserved
++        for (final String rec : records) {
++            buf.put(hex(rec));
+         }
+ 
+         final byte[] arr = buf.array();
+@@ -705,51 +703,61 @@ public class WorkoutDetailsParserTest {
+         return buf.array();
+     }
+ 
++    /// Mi Band 8 treadmill run, 21 Jun 2026 (#6335): six consecutive records.
++    private static final String[] TREADMILL_V5_RECORDS = {
++            "03 73 1B 59 00 00 00 00",
++            "03 74 1B 59 00 00 00 00",
++            "02 75 0F 4E 00 00 00 00",
++            "03 76 1D 5E 00 00 00 00",
++            "02 76 0F 4E 00 00 00 00",
++            "03 76 1B 59 00 00 00 00",
++    };
++
+     @Test
+     public void testV5TreadmillSingleSegment() {
+         final int startTs = 1782063192;
+-        final byte[] bytes = buildTreadmillV5Bytes(startTs, new int[][]{
+-                {100, 50}, // 5.0 km/h
+-                {135, 78}, // 7.8 km/h
+-                {165, 94}, // 9.4 km/h
+-        });
++        final byte[] bytes = buildTreadmillV5Bytes(startTs, TREADMILL_V5_RECORDS);
+ 
+         final List<WorkoutDetailRecord> records =
+-                WorkoutDetailsParser.parseBytes(makeFileId(5), bytes);
++                WorkoutDetailsParser.parseBytes(makeFileId(SUBTYPE_TREADMILL, 5), bytes);
+ 
+         assertNotNull(records);
+-        assertEquals(3, records.size());
+-        assertEquals(100, records.get(0).hr);
+-        assertEquals(135, records.get(1).hr);
+-        assertEquals(165, records.get(2).hr);
+-        // speed stored raw in 0.1 km/h units
+-        assertEquals(Integer.valueOf(50), records.get(0).speedRaw);
+-        assertEquals(Integer.valueOf(94), records.get(2).speedRaw);
++        assertEquals(6, records.size());
++        assertEquals(115, records.get(0).hr);
++        assertEquals(3, records.get(0).steps.intValue());
++        assertEquals(0, records.get(0).calories.intValue());
++        assertEquals(27, records.get(0).distanceDm.intValue());
++        assertEquals(89, records.get(0).stepLengthCm.intValue());
++        assertEquals(2, records.get(2).steps.intValue());
++        assertEquals(15, records.get(2).distanceDm.intValue());
+         // timestamps increment per second from the segment start
+         assertEquals(startTs, records.get(0).ts);
+-        assertEquals(startTs + 2, records.get(2).ts);
++        assertEquals(startTs + 5, records.get(5).ts);
++        // no cadence in the records: steps over the seconds so far, x 60
++        assertEquals(180, records.get(0).cadence.intValue());
++        assertEquals(16 * 60 / 6, records.get(5).cadence.intValue());
+     }
+ 
+     @Test
+     public void testGetActivityTrackV5Treadmill() {
+-        final int startTs = 1782063192;
+-        final byte[] bytes = buildTreadmillV5Bytes(startTs, new int[][]{
+-                {120, 0},  // belt stopped → speed 0
+-                {140, 90}, // 9.0 km/h → 2.5 m/s
+-        });
++        final byte[] bytes = buildTreadmillV5Bytes(1782063192, TREADMILL_V5_RECORDS);
+ 
+         final ActivityTrack track =
+-                new WorkoutDetailsParser().getActivityTrack(makeFileId(5), bytes);
++                new WorkoutDetailsParser().getActivityTrack(makeFileId(SUBTYPE_TREADMILL, 5), bytes);
+ 
+         assertNotNull(track);
+         final List<ActivityPoint> points = track.getAllPoints();
+-        assertEquals(2, points.size());
+-        assertEquals(120, points.get(0).getHeartRate());
+-        // a measured 0, not the unset default of -1
+-        assertEquals(0f, points.get(0).getSpeed(), 0.001f);
+-        assertEquals(140, points.get(1).getHeartRate());
+-        // speed: raw 90 (0.1 km/h) / 36 = 2.5 m/s
+-        assertEquals(2.5f, points.get(1).getSpeed(), 0.001f);
++        assertEquals(6, points.size());
++        assertEquals(115, points.get(0).getHeartRate());
++        // speed from the per-second distance, averaged over the records around each one:
++        // 27 + 27 + 15 dm over the first three seconds
++        assertEquals(6.9f / 3, points.get(0).getSpeed(), 0.001f);
++        // the records cover 14.0 m
++        float metres = 0;
++        for (final ActivityPoint point : points) {
++            metres += point.getSpeed();
++        }
++        assertEquals(14.0f, metres, 0.3f);
+     }
+ 
+     // ---- HR-only layouts: outdoor cycling v3 (DF CF FB), elliptical v3 (FF FF),
+@@ -1010,6 +1018,45 @@ public class WorkoutDetailsParserTest {
+         assertEquals(1787401876, records.get(3).ts);
+     }
+ 
++    /// The Smart Band 11 records outdoor walks as version 9 with the bitmap FF BF F8 BF FB BB BF,
++    /// which flags the same field groups as the Watch 5 and uses the same layout.
++    @Test
++    public void testWalkingV9SmartBand11() {
++        final byte[] bytes = buildBytes(9,
++                new Segment(1787401873, new int[][]{{3, 111}, {2, 107}}),
++                new Segment(1787402000, new int[][]{{4, 90}}));
++        bytes[9] = (byte) 0xBF;
++
++        final List<WorkoutDetailRecord> records = WorkoutDetailsParser.parseBytes(
++                makeFileId(SUBTYPE_OUTDOOR_WALKING_V2, 9), bytes);
++
++        assertNotNull(records);
++        assertEquals(3, records.size());
++        assertEquals(111, records.get(0).hr);
++        assertEquals(107, records.get(1).hr);
++        assertEquals(90, records.get(2).hr);
++        assertEquals(3, records.get(0).steps.intValue());
++        assertEquals(1787402000, records.get(2).ts);
++    }
++
++    @Test
++    public void testWalkingV9MissingFieldGroupIsRejected() {
++        final byte[] bytes = buildBytes(9, new Segment(1787401873, new int[][]{{3, 111}}));
++        bytes[9] = (byte) 0x7F; // high bit of the first nibble clear: that group is absent
++
++        assertNull(WorkoutDetailsParser.parseBytes(makeFileId(SUBTYPE_OUTDOOR_WALKING_V2, 9), bytes));
++    }
++
++    /// Field groups alone are matched only for the walking subtype, since other sports can flag
++    /// the same groups with a different layout.
++    @Test
++    public void testWalkingV9FieldGroupsFromAnotherSubtypeAreRejected() {
++        final byte[] bytes = buildBytes(9, new Segment(1787401873, new int[][]{{3, 111}}));
++        bytes[9] = (byte) 0xBF;
++
++        assertNull(WorkoutDetailsParser.parseBytes(makeFileId(9), bytes));
++    }
++
+     // ---- outdoor run/walk (subtype 0x16) v5 and v8, records sized from the bitmap ----
+ 
+     private static final int SUBTYPE_OUTDOOR_WALKING_V2 = 0x16;
+@@ -1129,6 +1176,7 @@ public class WorkoutDetailsParserTest {
+         assertEquals(4.1f, records.get(0).speedMps, 0.0001f);
+         assertEquals(4.1f, records.get(1).speedMps, 0.0001f);
+         assertNull(records.get(0).steps);
++        assertNull(records.get(0).stepLengthCm);
+     }
+ 
+     /// 13-byte walk records, two bitmaps that differ only in which values of a group are valid.
+@@ -1147,9 +1195,101 @@ public class WorkoutDetailsParserTest {
+             assertEquals(bitmap, Integer.valueOf(122), records.get(0).cadence);
+             // distance 0x0F = 15 dm
+             assertEquals(bitmap, 1.5f, records.get(0).speedMps, 0.0001f);
++            assertEquals(bitmap, Integer.valueOf(77), records.get(0).stepLengthCm);
++            assertEquals(bitmap, Integer.valueOf(1), records.get(0).calories);
+         }
+     }
+ 
++    /// Interval run: one second of a work bout (147 spm) and one of a recovery jog (117 spm), from
++    /// a captured run. Step length reaches the track point in mm.
++    @Test
++    public void testRunWalkV5StepLength() {
++        final byte[] bytes = buildRunWalkBytes(5, "FF CF F8 BF FF", 1794414418, 2,
++                "03 9A 00 51 52 00 00 00 00 00 93 F6 01",
++                "02 87 00 00 3F 00 00 00 00 00 75 87 02");
++        final XiaomiActivityFileId fileId = makeFileId(SUBTYPE_OUTDOOR_WALKING_V2, 5);
++
++        final List<WorkoutDetailRecord> records = WorkoutDetailsParser.parseBytes(fileId, bytes);
++
++        assertNotNull(records);
++        assertEquals(Integer.valueOf(82), records.get(0).stepLengthCm);
++        assertEquals(Integer.valueOf(63), records.get(1).stepLengthCm);
++
++        final ActivityTrack track = new WorkoutDetailsParser().getActivityTrack(fileId, bytes);
++        assertNotNull(track);
++        assertEquals(820, track.getAllPoints().get(0).getStepLength());
++        assertEquals(630, track.getAllPoints().get(1).getStepLength());
++        assertTrue(track.getSplits().isEmpty());
++    }
++
++    private static final String KILOMETRE_BITMAP = "FF CF F8 BF FF";
++    private static final String[] KILOMETRE_RECORDS = {
++            "13 9A 00 0A 52 00 00 00 00 00 93 F6 01",  // 1 kcal, 10 dm
++            "23 9A 80 14 52 00 00 00 00 00 93 F6 01",  // 2 kcal, 20 dm, kilometre reached
++            "13 9A 00 1E 52 00 00 00 00 00 93 F6 01",  // 1 kcal, 30 dm
++    };
++
++    /// Each kilometre flag closes a split, and the records after the last flag form one more.
++    @Test
++    public void testRunWalkV5KilometreSplits() {
++        final byte[] bytes = buildRunWalkBytes(5, KILOMETRE_BITMAP, 1794414418, 3, KILOMETRE_RECORDS);
++        final XiaomiActivityFileId fileId = makeFileId(SUBTYPE_OUTDOOR_WALKING_V2, 5);
++
++        final List<WorkoutDetailRecord> records = WorkoutDetailsParser.parseBytes(fileId, bytes);
++        assertNotNull(records);
++        assertEquals(Integer.valueOf(2), records.get(1).calories);
++        assertEquals(Integer.valueOf(3), records.get(1).steps);
++        assertTrue(records.get(1).kilometreReached);
++        assertFalse(records.get(0).kilometreReached);
++
++        final ActivityTrack track = new WorkoutDetailsParser().getActivityTrack(fileId, bytes);
++        assertNotNull(track);
++        assertKilometreSplits(track);
++    }
++
++    @Test
++    public void testMergeOntoTrackAddsKilometreSplits() {
++        final byte[] bytes = buildRunWalkBytes(5, KILOMETRE_BITMAP, 1794414418, 3, KILOMETRE_RECORDS);
++        final ActivityTrack track = new ActivityTrack();
++        track.addTrackPoint(new ActivityPoint(new Date(1794414418 * 1000L)));
++
++        WorkoutDetailsParser.mergeOntoTrack(track, makeFileId(SUBTYPE_OUTDOOR_WALKING_V2, 5), bytes);
++
++        assertKilometreSplits(track);
++    }
++
++    private static void assertKilometreSplits(final ActivityTrack track) {
++        assertEquals(2, track.getSplits().size());
++        final ActivityTrack.SplitInfo first = track.getSplits().get(0);
++        assertEquals(1794414418L, first.startTimeSec);
++        assertEquals(Long.valueOf(1794414420L), first.endTimeSec);
++        assertEquals(2.0, first.totalTimerTimeSec, 0.0001);
++        assertEquals(2.0, first.totalElapsedTimeSec, 0.0001);
++        assertEquals(3.0, first.totalDistanceMeters, 0.0001);
++        assertEquals(1.5, first.avgSpeedMps, 0.0001);
++        assertEquals(Long.valueOf(3), first.totalCalories);
++        final ActivityTrack.SplitInfo second = track.getSplits().get(1);
++        assertEquals(1794414420L, second.startTimeSec);
++        assertEquals(3.0, second.totalDistanceMeters, 0.0001);
++        assertEquals(Long.valueOf(1), second.totalCalories);
++    }
++
++    /// 35 cm is the band's floor, written for whole runs where it has no estimate.
++    @Test
++    public void testRunWalkV5StepLengthFloorIsNoValue() {
++        final byte[] bytes = buildRunWalkBytes(5, "FF CF B8 BF FF", 1749583000, 1,
++                "03 9A 00 1C 23 00 00 00 00 00 99 B4 01");
++        final XiaomiActivityFileId fileId = makeFileId(SUBTYPE_OUTDOOR_WALKING_V2, 5);
++
++        final List<WorkoutDetailRecord> records = WorkoutDetailsParser.parseBytes(fileId, bytes);
++
++        assertNotNull(records);
++        assertNull(records.get(0).stepLengthCm);
++        final ActivityTrack track = new WorkoutDetailsParser().getActivityTrack(fileId, bytes);
++        assertNotNull(track);
++        assertEquals(-1, track.getAllPoints().get(0).getStepLength());
++    }
++
+     /// The distance and cadence nibbles of this bitmap are B: present, with the first value bit
+     /// clear. The capture it comes from has real cadence and distance there, so both are read.
+     @Test
+@@ -1210,6 +1350,7 @@ public class WorkoutDetailsParserTest {
+         assertEquals(155, records.get(0).hr);
+         assertEquals(Integer.valueOf(170), records.get(0).cadence);
+         assertEquals(0.8f, records.get(0).speedMps, 0.0001f);
++        assertEquals(Integer.valueOf(98), records.get(0).stepLengthCm);
+     }
+ 
+     /// v8 adds four 2-byte groups. The walking, outdoor running and outdoor walking bitmaps all
+@@ -1233,6 +1374,7 @@ public class WorkoutDetailsParserTest {
+             assertEquals(bitmap, 103, records.get(1).hr);
+             assertEquals(bitmap, Integer.valueOf(3), records.get(1).steps);
+             assertEquals(bitmap, Integer.valueOf(123), records.get(1).cadence);
++            assertEquals(bitmap, Integer.valueOf(77), records.get(1).stepLengthCm);
+             // pace 624 s/km, scaled so the two records cover their 15 + 16 dm
+             assertEquals(bitmap, 1.5599f, records.get(1).speedMps, 0.0001f);
+             assertEquals(bitmap, 1767527043, records.get(1).ts);
+@@ -1365,4 +1507,380 @@ public class WorkoutDetailsParserTest {
+         // low nibble = steps, high nibble = calories
+         assertEquals(2, records.get(1).steps.intValue());
+     }
++
++    /// v1 records carry the height change per second: bit 6 set = up, bits 0-5 = dm, bit 7 a
++    /// whole kilometre. The altitude adds up from the segment header and restarts at the next
++    /// segment's header after a pause.
++    @Test
++    public void testV1Altitude() {
++        final byte[] bytes = buildV1Bytes(new byte[]{(byte) 0xCC, (byte) 0xF0}, 3,
++                new Segment(1791113889, new int[][]{{0, 120, 0x45}, {0, 121, 0x03}, {0, 122, 0xC1}}),
++                new Segment(1791116387, new int[][]{{0, 130, 0x0A}}));
++
++        final List<WorkoutDetailRecord> records = WorkoutDetailsParser.parseBytes(makeFileId(1), bytes);
++
++        assertNotNull(records);
++        assertEquals(4, records.size());
++        assertEquals(304.9f, records.get(0).altitude, 0.001f); // 304.4 + 0.5
++        assertEquals(304.6f, records.get(1).altitude, 0.001f); // - 0.3
++        assertEquals(304.7f, records.get(2).altitude, 0.001f); // + 0.1, kilometre bit ignored
++        assertEquals(303.4f, records.get(3).altitude, 0.001f); // new segment: 304.4 - 1.0
++    }
++
++    @Test
++    public void testV1AltitudeMergedOntoGpsTrack() {
++        final byte[] bytes = buildV1Bytes(new byte[]{(byte) 0xEC, (byte) 0xFC}, 4,
++                new Segment(1791041316, new int[][]{{0x02, 92, 0x45, 0x0d}}));
++        final ActivityTrack track = new ActivityTrack();
++        final ActivityPoint gpsPoint = new ActivityPoint(new Date(1791041316000L));
++        gpsPoint.setLocation(new GPSCoordinate(7.65, 47.66));
++        track.addTrackPoint(gpsPoint);
++
++        WorkoutDetailsParser.mergeOntoTrack(track, makeFileId(1), bytes);
++
++        assertEquals(304.9, gpsPoint.getAltitude(), 0.001);
++        assertEquals(92, gpsPoint.getHeartRate());
++    }
++
++    // ---- Smart Band 10 Pro and Redmi Watch 2 Lite layouts, real records ----
++
++    private static final int SUBTYPE_OUTDOOR_WALKING_V1 = 0x02;
++    private static final int SUBTYPE_TREADMILL = 0x03;
++    private static final int SUBTYPE_JUMP_ROPING = 0x0E;
++
++    /** fileId placeholder, padding, {@code bitmap}, then each segment as header + records, and
++     *  the CRC32. */
++    private static byte[] buildRaw(final String bitmap, final String... segments) {
++        final ByteBuffer buf = ByteBuffer.allocate(4096).order(ByteOrder.LITTLE_ENDIAN);
++        buf.put(new byte[8]);
++        buf.put(hex(bitmap));
++        for (final String segment : segments) {
++            buf.put(hex(segment));
++        }
++        final int size = buf.position() + 4;
++        final byte[] arr = java.util.Arrays.copyOf(buf.array(), size);
++        ByteBuffer.wrap(arr).order(ByteOrder.LITTLE_ENDIAN).putInt(size - 4, CheckSums.getCRC32(arr, 0, size - 4));
++        return arr;
++    }
++
++    /// Redmi Watch 2 Lite walk: bitmap EC CC flags the same four groups as EC FC, with fewer of
++    /// them marked valid. Records taken from the walk in #7422.
++    @Test
++    public void testV1OutdoorWalkingFewerValidValues() {
++        final byte[] bytes = buildV1Bytes(new byte[]{(byte) 0xEC, (byte) 0xCC}, 4,
++                new Segment(1795414992, new int[][]{{0x02, 0x6f, 0x00, 0x0d}, {0x02, 0x70, 0x00, 0x0d}}));
++
++        final List<WorkoutDetailRecord> records = WorkoutDetailsParser.parseBytes(
++                makeFileId(SUBTYPE_OUTDOOR_WALKING_V1, 1), bytes);
++
++        assertNotNull(records);
++        assertEquals(2, records.size());
++        assertEquals(111, records.get(0).hr);
++        assertEquals(112, records.get(1).hr);
++        assertEquals(2, records.get(1).steps.intValue());
++        assertEquals(0, records.get(1).calories.intValue());
++        assertEquals(13, records.get(0).distanceDm.intValue());
++        assertEquals(1.3f, records.get(1).speedMps, 0.001f);
++
++        // the field groups only identify the layout for the sport they were seen on
++        assertNull(WorkoutDetailsParser.parseBytes(makeFileId(1), bytes));
++    }
++
++    /// Smart Band 10 Pro weightlifting, 14 Nov 2026 (#7333): each set is an 0xa1 segment and a
++    /// short 0x20 tail that ends in a pause, then nothing is recorded during the rest. Headers
++    /// from the capture, records shortened to two and one.
++    @Test
++    public void testFreestyleV4Sets() {
++        final byte[] bytes = buildRaw("FF BB",
++                "02 00 00 00 5C 26 17 6B A1 02 00 00 00", "6E 01 00 00", "70 00 00 00",
++                "01 00 00 00 5F 26 17 6B 20 01 00 00 00", "72 01 00 00",
++                "02 00 00 00 CB 26 17 6B A1 02 00 00 00", "68 00 00 00", "6A 01 00 00",
++                "01 00 00 00 CE 26 17 6B 20 01 00 00 00", "6C 00 00 00",
++                "00 00 00 00 D0 26 17 6B A1 00 00 00 00");
++        final XiaomiActivityFileId fileId = makeFileId(0x08, 4);
++
++        final List<WorkoutDetailRecord> records = WorkoutDetailsParser.parseBytes(fileId, bytes);
++        assertNotNull(records);
++        assertEquals(6, records.size());
++        assertEquals(110, records.get(0).hr);
++        assertEquals(1, records.get(0).calories.intValue());
++
++        final ActivityTrack track = new WorkoutDetailsParser().getActivityTrack(fileId, bytes);
++        assertNotNull(track);
++        assertEquals(2, track.getSegments().size());
++        assertEquals(3, track.getSegments().get(0).size());
++        assertEquals(3, track.getSegments().get(1).size());
++        for (final ActivityTrack.SegmentInfo info : track.getSegmentInfos()) {
++            assertEquals(ActivityTrack.SegmentIntensity.ACTIVE, info.getIntensity());
++        }
++    }
++
++    /// Smart Band 10 Pro treadmill: four records from the 18 Nov 2026 run in #7333.
++    @Test
++    public void testTreadmillV9() {
++        final byte[] bytes = buildRaw("FF FF 8B FF BB BF",
++                "04 00 00 00 00 10 FE 6A 20 06 00 00 00 04 00 00 00 86 02",
++                "02 85 10 4F 00 00 40 00 00 75 86 02 00 00 48 00 39 00",
++                "03 84 13 4F 00 00 40 00 00 75 86 02 00 00 48 00 3A 00",
++                "02 85 10 4F 00 00 40 00 00 75 86 02 00 00 49 00 3A 00",
++                "02 85 10 4F 00 00 40 00 00 75 86 02 00 00 49 00 3A 00");
++
++        final List<WorkoutDetailRecord> records = WorkoutDetailsParser.parseBytes(
++                makeFileId(SUBTYPE_TREADMILL, 9), bytes);
++
++        assertNotNull(records);
++        assertEquals(4, records.size());
++        assertEquals(0x6AFE1000, records.get(0).ts);
++        assertEquals(0x6AFE1003, records.get(3).ts);
++        assertEquals(133, records.get(0).hr);
++        assertEquals(132, records.get(1).hr);
++        assertEquals(3, records.get(1).steps.intValue());
++        assertEquals(19, records.get(1).distanceDm.intValue());
++        assertEquals(117, records.get(0).cadence.intValue());
++        assertEquals(646, records.get(0).paceSecPerKm.intValue());
++        // 67 dm over the four seconds, shaped by the constant pace
++        assertEquals(6.7f / 4, records.get(0).speedMps, 0.001f);
++    }
++
++    /// Smart Band 10 Pro jump rope: a set and the rest after it, records from the 14 Nov 2026
++    /// workout in #7333. Each segment becomes an interval.
++    @Test
++    public void testJumpRopeV6Sets() {
++        final byte[] bytes = buildRaw("FF FB FF",
++                "02 00 00 00 9C A0 F8 6A 81 02 00 00 00",
++                "7D 00 9A 00 00 01",
++                "7B 01 9A 00 00 01",
++                "01 00 00 00 9E A0 F8 6A 82 00 00 00 00",
++                "8F 00 00 00 00 00");
++        final XiaomiActivityFileId fileId = makeFileId(SUBTYPE_JUMP_ROPING, 6);
++
++        final List<WorkoutDetailRecord> records = WorkoutDetailsParser.parseBytes(fileId, bytes);
++        assertNotNull(records);
++        assertEquals(3, records.size());
++        assertEquals(125, records.get(0).hr);
++        assertEquals(154, records.get(0).cadence.intValue());
++        assertEquals(1, records.get(1).calories.intValue());
++        assertEquals(143, records.get(2).hr);
++
++        final ActivityTrack track = new WorkoutDetailsParser().getActivityTrack(fileId, bytes);
++        assertNotNull(track);
++        assertEquals(2, track.getSegments().size());
++        assertEquals(ActivityTrack.SegmentIntensity.ACTIVE, track.getSegmentInfos().get(0).getIntensity());
++        assertEquals(ActivityTrack.SegmentIntensity.REST, track.getSegmentInfos().get(1).getIntensity());
++    }
++
++    // ---- pool swimming v3 (subtype 0x09, new format with lap/rest blocks) ----
++
++    /**
++     * Build a pool swimming binary payload.
++     * Structure:
++     * - bytes 0-6: fileId (uint32 LE timestamp + 3 bytes sport encoding)
++     * - byte 7: 0x00 padding
++     * - bytes 8-14: pool header (0xFF 0xFE 0x1F + 4 zeros)
++     * - bytes 15-18: first lap start timestamp (LE uint32, same as workout start)
++     * - byte 19: 0x00
++     * - swim-lap and rest blocks (variable)
++     * - last 4 bytes: CRC32
++     *
++     * Lap block (72 bytes): lap_end_ts(4) + swim_style(1) + uint16_zeros(2) +
++     *                       stroke_count(1) + metadata_zeros(48) + hr_bytes(15) + flag(1)
++     * Rest block (10 bytes): rest_ts(4) + 0x01 + 5_zeros(5)
++     */
++    private static byte[] buildPoolSwimmingBytes(final int startTs, final PoolSwimmingSegment... segments) {
++        int dataSize = 7 + 1 + 7 + 4 + 1 + 4; // header + CRC
++        for (final PoolSwimmingSegment seg : segments) {
++            for (final PoolSwimmingBlock block : seg.blocks) {
++                dataSize += block.isRest ? 10 : 72;
++            }
++        }
++
++        final ByteBuffer buf = ByteBuffer.allocate(dataSize).order(ByteOrder.LITTLE_ENDIAN);
++
++        // FileId: uint32 LE start_ts + 3 bytes sport encoding
++        buf.putInt(startTs);
++        buf.put(new byte[3]); // sport encoding (zeros for test)
++
++        // Padding
++        buf.put((byte) 0);
++
++        // Pool header: 0xFF 0xFE 0x1F + 4 zeros
++        buf.put((byte) 0xFF);
++        buf.put((byte) 0xFE);
++        buf.put((byte) 0x1F);
++        buf.put(new byte[4]);
++
++        // First lap start timestamp
++        buf.putInt(startTs);
++
++        // Separator
++        buf.put((byte) 0);
++
++        // Blocks
++        for (final PoolSwimmingSegment seg : segments) {
++            for (final PoolSwimmingBlock block : seg.blocks) {
++                if (block.isRest) {
++                    // Rest block: ts(4) + 0x01 + 5 zeros
++                    buf.putInt(block.ts);
++                    buf.put((byte) 0x01);
++                    buf.put(new byte[5]);
++                } else {
++                    // Lap block: ts(4) + swim_style(1) + uint16(2) + stroke_count(1) +
++                    //           metadata(48) + hr_bytes(15) + flag(1)
++                    buf.putInt(block.ts);
++                    buf.put((byte) 0x01); // swim style
++                    buf.put(new byte[2]); // uint16 zeros
++                    buf.put((byte) block.strokeCount);
++                    buf.put(new byte[48]); // metadata zeros
++                    for (int i = 0; i < 15; i++) {
++                        buf.put((byte) block.hrValue);
++                    }
++                    buf.put((byte) 0); // flag
++                }
++            }
++        }
++
++        final byte[] arr = buf.array();
++        buf.putInt(CheckSums.getCRC32(arr, 0, arr.length - 4));
++
++        return buf.array();
++    }
++
++    private static final class PoolSwimmingSegment {
++        final PoolSwimmingBlock[] blocks;
++
++        PoolSwimmingSegment(final PoolSwimmingBlock... blocks) {
++            this.blocks = blocks;
++        }
++    }
++
++    private static final class PoolSwimmingBlock {
++        final int ts;              // block end timestamp
++        final int strokeCount;     // for lap blocks
++        final int hrValue;         // for lap blocks: HR bpm value (e.g., 100, 110)
++        final boolean isRest;      // true for rest, false for swim
++
++        PoolSwimmingBlock(final int ts, final int strokeCount, final int hrValue) {
++            this.ts = ts;
++            this.strokeCount = strokeCount;
++            this.hrValue = hrValue;
++            this.isRest = false;
++        }
++
++        PoolSwimmingBlock(final int ts) {
++            this.ts = ts;
++            this.strokeCount = 0;
++            this.hrValue = 0;
++            this.isRest = true;
++        }
++    }
++
++    private static XiaomiActivityFileId makePoolSwimmingFileId(final int startTs) {
++        return new XiaomiActivityFileId(
++                new Date((long) startTs * 1000),
++                0,
++                TYPE_SPORTS,
++                0x09, // SPORTS_POOL_SWIMMING
++                DETAIL_TYPE_DETAILS,
++                3     // version 3
++        );
++    }
++
++    @Test
++    public void testPoolSwimming() {
++        // Pool swimming with 2 swim laps, no rest between them
++        final int startTs = 1000000;
++        final int lap1EndTs = startTs + 48;  // 48 seconds
++        final int lap2EndTs = lap1EndTs + 36; // +36 seconds
++
++        final byte[] bytes = buildPoolSwimmingBytes(startTs,
++                new PoolSwimmingSegment(
++                        new PoolSwimmingBlock(lap1EndTs, 50, 100),  // 50 strokes, HR=100 bpm
++                        new PoolSwimmingBlock(lap2EndTs, 45, 110)   // 45 strokes, HR=110 bpm
++                ));
++
++        final List<WorkoutDetailRecord> records =
++                WorkoutDetailsParser.parseBytes(makePoolSwimmingFileId(startTs), bytes);
++
++        assertNotNull(records);
++        assertFalse(records.isEmpty());
++
++        // Should have 2 segmentStart records (one per lap)
++        long activeCount = records.stream()
++                .filter(r -> ActivityTrack.SegmentIntensity.ACTIVE.equals(r.segmentIntensity))
++                .count();
++        assertEquals(2, activeCount);
++
++        // Verify stroke counts
++        final WorkoutDetailRecord rec1 = records.stream()
++                .filter(r -> r.segmentIntensity == ActivityTrack.SegmentIntensity.ACTIVE)
++                .findFirst().orElse(null);
++        assertNotNull(rec1);
++        assertEquals(Integer.valueOf(50), rec1.segmentStrokes);
++
++        // Verify HR records are present and within valid range [60, 220]
++        long hrRecordsInRange = records.stream()
++                .filter(r -> r.hr >= 60 && r.hr <= 220)
++                .count();
++        assertTrue("At least some HR records should be in range [60,220]", hrRecordsInRange > 0);
++
++        // Verify HR values match what we put in the blocks
++        final List<Integer> hrValues = records.stream()
++                .map(r -> r.hr)
++                .distinct()
++                .sorted()
++                .toList();
++        assertTrue("HR values should include 100 and 110", hrValues.contains(100) && hrValues.contains(110));
++
++        // Verify HR timestamps are within the correct lap boundaries
++        assertTrue("Lap 1 HR should precede lap 1 end",
++                records.stream().filter(r -> r.hr == 100).allMatch(r -> r.ts < lap1EndTs));
++        assertTrue("Lap 2 HR should start at or after lap 1 end",
++                records.stream().filter(r -> r.hr == 110).allMatch(r -> r.ts >= lap1EndTs));
++    }
++
++    @Test
++    public void testPoolSwimmingWithRest() {
++        // Pool swimming: 1 swim lap + 1 rest block + 1 swim lap.
++        // Real data shows rest blocks carry the same timestamp as the preceding swim block.
++        final int startTs = 1000000;
++        final int lap1EndTs = startTs + 45;
++        final int lap2EndTs = lap1EndTs + 70;  // includes ~30s rest + ~40s swim
++
++        final byte[] bytes = buildPoolSwimmingBytes(startTs,
++                new PoolSwimmingSegment(
++                        new PoolSwimmingBlock(lap1EndTs, 48, 95),    // Lap 1: 48 strokes, HR=95
++                        new PoolSwimmingBlock(lap1EndTs),             // Rest block (same ts as preceding swim)
++                        new PoolSwimmingBlock(lap2EndTs, 52, 105)    // Lap 2: 52 strokes, HR=105
++                ));
++
++        final List<WorkoutDetailRecord> records =
++                WorkoutDetailsParser.parseBytes(makePoolSwimmingFileId(startTs), bytes);
++
++        assertNotNull(records);
++        assertFalse(records.isEmpty());
++
++        // Should have 2 active and 1 rest segment
++        long activeCount = records.stream()
++                .filter(r -> ActivityTrack.SegmentIntensity.ACTIVE.equals(r.segmentIntensity))
++                .count();
++        long restCount = records.stream()
++                .filter(r -> ActivityTrack.SegmentIntensity.REST.equals(r.segmentIntensity))
++                .count();
++        assertEquals(2, activeCount);
++        assertEquals(1, restCount);
++
++        // Verify stroke counts for active segments
++        final List<Integer> strokeCounts = records.stream()
++                .filter(r -> r.segmentIntensity == ActivityTrack.SegmentIntensity.ACTIVE)
++                .map(r -> r.segmentStrokes)
++                .toList();
++        assertTrue("Should have 2 stroke counts", strokeCounts.size() >= 2);
++        assertTrue("Stroke counts should include 48 and 52", strokeCounts.contains(48) && strokeCounts.contains(52));
++
++        // Verify HR timestamps are within the correct lap boundaries
++        assertTrue("Lap 1 HR should precede lap 1 end",
++                records.stream().filter(r -> r.hr == 95).allMatch(r -> r.ts < lap1EndTs));
++        assertTrue("Lap 2 HR should start at or after lap 1 end",
++                records.stream().filter(r -> r.hr == 105).allMatch(r -> r.ts >= lap1EndTs));
++    }
+ }
+diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutDetailsSummaryConsistencyTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutDetailsSummaryConsistencyTest.java
+index 7487a8d0..f1e2bccd 100644
+--- a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutDetailsSummaryConsistencyTest.java
++++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutDetailsSummaryConsistencyTest.java
+@@ -19,6 +19,10 @@ package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.activity.imp
+ import static org.junit.Assert.assertEquals;
+ import static org.junit.Assert.assertNotNull;
+ import static org.junit.Assert.assertTrue;
++import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
++import static org.mockito.Mockito.mock;
++
++import android.content.Context;
+ 
+ import org.junit.Assume;
+ import org.junit.Test;
+@@ -50,6 +54,14 @@ public class WorkoutDetailsSummaryConsistencyTest {
+      *  seconds the DETAILS file does not record. */
+     private static final double TOTAL_TOLERANCE = 0.03;
+ 
++    /** Treadmill v5 records the distance of each second in whole dm, and on the captured run
++     *  (#6335, Mi Band 8) they sum to 4.3% under the summary distance. */
++    private static final double TREADMILL_V5_DISTANCE_TOLERANCE = 0.05;
++
++    /** Heart rate the per-second records may miss the summary extremes by, in bpm. The summary
++     *  covers seconds the DETAILS file does not record. */
++    private static final int HR_TOLERANCE = 5;
++
+     private static final String RAW_DIR_ENV = "GB_XIAOMI_RAW_DIR";
+ 
+     /** Treadmill v6, 11 Feb 2025, 103 s at walking pace: 162 steps, 149 m, max cadence 171.
+@@ -125,6 +137,85 @@ public class WorkoutDetailsSummaryConsistencyTest {
+                         + "AAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABCAiho");
+     }
+ 
++    /** Core training (freestyle v4, Smart Band 10 Pro), 14 Nov 2026, 148 s over three sets: the
++     *  band records nothing while the workout is paused between sets. */
++    @Test
++    public void freestyleV4() {
++        assertConsistent("freestyle v4",
++                "B2A3F86A0404A0", "FF BB",
++                new String[]{"33 00 00 00 B2 A3 F8 6A 20 33 00 00 00", "02 00 00 00 EB A3 F8 6A A1 02 00 00 00", "01 00 00 00 EE A3 F8 6A 20 01 00 00 00", "30 00 00 00 29 A4 F8 6A A1 30 00 00 00", "01 00 00 00 5A A4 F8 6A 20 01 00 00 00", "2D 00 00 00 8D A4 F8 6A 20 2D 00 00 00", "00 00 00 00 8D A4 F8 6A A1 00 00 00 00"},
++                new String[]{
++                        "AAAAAAAAAAAAAAAAAAAAAHsAAAB6AAAAeQAAAHkAAAB4AAAAeAAAAHgAAAB5AAAAeQAAAHgAAAB4AAAAeAAAAHgAAAB4AAAA"
++                                + "dwAAAHcAAAB3AQAAdwAAAHYAAAB2AAAAdgAAAHYAAAB2AAAAdgAAAHYAAAB2AAAAdgAAAHYAAAB2AAAAdgAAAHcAAAB3AAAA"
++                                + "dwAAAHcAAAB2AAAAdgAAAHYAAAB2AAAAdgEAAHYAAAB3AAAAdgAAAHcAAAB3AAAAeQAAAHoAAAB7AQAA",
++                        "fAAAAH4AAAA=",
++                        "fgAAAA==",
++                        "fgAAAHMAAAB1AAAAdgAAAHgAAAB4AAAAeQAAAHoAAAB7AAAAfAAAAHsAAAB8AAAAfAAAAH0BAAB9AAAAfQAAAH0AAAB9AAAA"
++                                + "fQAAAH0AAAB9AAAAfAAAAHwAAAB8AAAAfAAAAH0AAAB+AAAAfQAAAH0BAAB+AAAAfQAAAH0AAAB9AAAAgQAAAIYAAACHAAAA"
++                                + "iAAAAIoAAACMAAAAiwAAAIsAAACJAAAAigEAAIgAAACHAAAAhgAAAIUAAACGAAAA",
++                        "hgAAAA==",
++                        "fAEAAH4AAACAAAAAgAAAAIIAAACCAAAAgQEAAIEAAACDAAAAgwAAAIAAAACAAAAAgAEAAIAAAACCAAAAggAAAIIAAACFAAAA"
++                                + "hAEAAIUAAACEAAAAhQAAAIUAAACFAAAAhQEAAIcAAACHAAAAhwAAAIcAAACLAAAAiwEAAIsAAACLAAAAiwAAAIsAAACLAAAA"
++                                + "igEAAIoAAACIAAAAiAAAAIYAAACGAAAAhgEAAIUAAACFAAAA",
++                        ""
++                },
++                "sqP4agQLoQD+Bv/384AfsqP4ar2k+GqUAAAADgB/jHMAAAAAAADNzMw+AQAvAAAAAAAAAAAAKwAAAGUAAAAAAAAAAAAAAAAS"
++                        + "AJQAAAAAAAAAAQAAAAAALwEAAAAAAAAAAAIAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8Zxqh");
++    }
++
++    /** Jump rope v6 (Smart Band 10 Pro), 14 Nov 2026, 567 jumps in four sets with rests: max
++     *  jump rate 172. */
++    @Test
++    public void jumpRopeV6() {
++        assertConsistent("jump rope v6",
++                "9BA0F86A0406B8", "FF FB FF",
++                new String[]{"4B 00 00 00 9C A0 F8 6A 81 6F 00 00 00", "1E 00 00 00 E7 A0 F8 6A 82 00 00 00 00", "4B 00 00 00 05 A1 F8 6A 81 A4 00 00 00", "1E 00 00 00 50 A1 F8 6A 82 13 00 00 00", "4B 00 00 00 6E A1 F8 6A 81 8B 00 00 00", "1E 00 00 00 B9 A1 F8 6A 82 00 00 00 00", "4B 00 00 00 D7 A1 F8 6A 81 7A 00 00 00", "19 00 00 00 22 A2 F8 6A 82 0C 00 00 00"},
++                new String[]{
++                        "fQAAAAAAfQAAAAAAewAAAAAAeQAAAAAAeQAAAAAAeAAAAAAAeAAAAAAAeAAAAAAAeACaAAAHeQGYAAADeQCXAAACewCUAAAC"
++                                + "fQCTAAADfwCTAAAChAGRAAADhQCSAAACiQCRAAADjACQAAACjQCQAAADkACPAAACkAGOAAACkQCMAAADkgCMAAACkgCLAAAC"
++                                + "lACKAAADlQGJAAABlQCJAAADlgCIAAAClgCJAAAClgCKAAADlgGJAAAClwCIAAAClgCIAAADlwCIAAACmAGIAAACmQCKAAAD"
++                                + "mgCJAAACmwCKAAACnAGJAAACnACJAAADnQCJAAACngCIAAACnwGIAAADnwCIAAACoACIAAACnwCJAAADoAGLAAACoACLAAAC"
++                                + "oACLAAADoAGLAAACoACLAAACoQCKAAADoQCJAAACoAGHAAABoACHAAAAogCHAAAAogAAAABAoQEAAAAAoQAAAAAAogAAAAAA"
++                                + "owAAAAAAowEAAAAAowAAAAAAowAAAAAAowAAAAAAogEAAAAAoQAAAAAAoAAAAAAAngAAAAAAnQEAAAAAmwAAAAAAmgAAAAAA"
++                                + "mQAAAAAAlwAAAAAAlwEAAAAA",
++                        "lwAAAAAAlwAAAAAAlwAAAAAAlwAAAAAAmAEAAAAAmAAAAAAAmAAAAAAAmAAAAAAAmAAAAAAAmAEAAAAAmAAAAAAAmQAAAAAA"
++                                + "mAAAAAAAmQAAAAAAmgEAAAAAmwAAAAAAmwAAAAAAmgAAAAAAmgAAAAAAmgAAAAAAmQEAAAAAmAAAAAAAlwAAAAAAlgAAAAAA"
++                                + "lQAAAAAAkwAAAAAAkgAAAAAAkgEAAAAAkQAAAAAAjwAAAAAA",
++                        "jgAAAAAAjAAAAAAAjAAAAAAAiwAAAAAFiwGPAAADigCPAAACiQCPAAACiQCOAAADiQCNAAACiACMAAADiAGMAAACiQCMAAAC"
++                                + "iwCOAAADigCPAAACigCPAAADjACPAAACjAGPAAACjgCNAAADjwCNAAACkACMAAACkQGLAAADkgCLAAACkwCLAAAClQCKAAAC"
++                                + "lwCKAAADmAGKAAACmQCLAAACmgCLAAADmgCLAAACmwGMAAACnACMAAADnACMAAACnACMAAACnQCLAAADnQGLAAACnwCLAAAD"
++                                + "nwCLAAACnwCMAAACoAGMAAADoQCMAAACoACLAAACoACLAAADoQGLAAACoQCLAAACoQCLAAADowCLAAACogGLAAACowCLAAAD"
++                                + "owCMAAACowGMAAADowCMAAACpACMAAACpACMAAADowGPAAACowCSAAADowCWAAADowCZAAACpAGaAAACpACZAAADpACZAAAC"
++                                + "owCZAAADowGXAAACowCXAAAAowAAAABApgEAAAAApwAAAAAApwAAAAAApwAAAAAFqAGMAAACqQCMAAADqQCMAAACqQGMAAAC"
++                                + "qgCLAAADqgCLAAACqgCLAAAC",
++                        "qwGLAAADqgCLAAACqgCMAAACqgGMAAADqgCMAAACqgCMAAADqgGMAAACqQCKAAACqQCKAAAAqQAAAABAqwEAAAAAqgAAAAAA"
++                                + "qgAAAAAAqwEAAAAAqgAAAAAAqgAAAAAAqQAAAAAAqwEAAAAAqQAAAAAAqQAAAAAAqAAAAAAAqQAAAAAAqQEAAAAAqAAAAAAA"
++                                + "qAAAAAAAqAAAAAAAqAAAAAAApwEAAAAApwAAAAAApwAAAAAA",
++                        "pQAAAAAApAAAAAAApAAAAAAApAAAAAAAowEAAAAAogAAAAAAoQAAAAAAoAAAAAAAnwAAAAAAngGKAAAGngCJAAADngCJAAAC"
++                                + "nQCKAAACnACKAAADnACLAAACnAGLAAACnACKAAADnACKAAACngCJAAACoACIAAADoAGIAAACoACIAAACnwCIAAACoACIAAAD"
++                                + "nwGHAAACngCHAAACngCGAAADnQCGAAACnQGGAAACnQCGAAACngCGAAADngCHAAACnwGHAAACnwCIAAADoACIAAACoQCIAAAC"
++                                + "oQGIAAACoQCIAAADoQCIAAACogCKAAACogGJAAADogCJAAACogCKAAACogCJAAACoQGJAAADoQCJAAACoQCJAAACoQCIAAAC"
++                                + "oQGIAAADogCIAAACogCHAAACogCHAAADoQGHAAACoQCDAAACogCDAAAAogAAAABAogEAAAAApQAAAAAApQAAAAAApQAAAAAA"
++                                + "pQEAAAAFpgCIAAADpgCJAAACpgCLAAADpgGLAAACpQCMAAACpQCMAAADpQGNAAACpgCQAAACpgCTAAADpQCXAAADpQGWAAAC"
++                                + "pQCWAAAApQCWAAAApQAAAABA",
++                        "pAEAAAAApAAAAAAApAAAAAAApAEAAAAApAAAAAAAowAAAAAApAAAAAAApAAAAAAApAEAAAAApAAAAAAAowAAAAAAowAAAAAA"
++                                + "ogAAAAAAogEAAAAAogAAAAAAoQAAAAAAoQAAAAAAnwAAAAAAnwEAAAAAngAAAAAAngAAAAAAngAAAAAAngAAAAAAngAAAAAA"
++                                + "ngEAAAAAnQAAAAAAnQAAAAAAnQAAAAAAnAAAAAAAnAEAAAAA",
++                        "mgAAAAAAmgAAAAAAmgAAAAAAmgAAAAAAmAAAAAAAlwEAAAAAlwAAAAAAlwAAAAAAlwAAAAAAlwAAAAAAlgEAAAAAlQAAAAAA"
++                                + "lQAAAAAAlQAAAAAAlQAAAAAAlQAAAAAAlQAAAAAAlAEAAAAAlQAAAAAFlACeAAAClACbAAADlACbAAACkwGZAAADkwCaAAAD"
++                                + "kgCbAAACkgCdAAADkwCdAAADkgChAAADkgGiAAACkgCnAAADkgCqAAADkwCqAAADkwGrAAADlACrAAADlACrAAADlgCqAAAD"
++                                + "lgCpAAACmAGpAAADmACpAAADmwCpAAADmwCpAAADmwGqAAADmwCqAAACnQCpAAADnQClAAADngGhAAADnwChAAACnwCgAAAD"
++                                + "nwCgAAADoAGgAAACoACgAAADoACfAAACoQCZAAABoQCZAAAAoQEAAABAoQAAAAAAogAAAAAAogAAAAAAoQEAAAAApAAAAAAA"
++                                + "pgAAAAAApwAAAAAAqAEAAAAAqAAAAAAAqAAAAAAAqAAAAAAAqAGMAAAGqACLAAADqACLAAACqACLAAACqAGLAAACqACJAAAC"
++                                + "qACJAAADpwCNAAADpwGQAAAC",
++                        "qACYAAADqACVAAACpwGVAAAApwAAAABAqAAAAAAAqAAAAAAApwEAAAAApwAAAAAApwAAAAAApwAAAAAFpwGHAAABpwCDAAAC"
++                                + "pgCDAAAApgAAAABApgEAAAAApgAAAAAApQAAAAAApAAAAAAApAEAAAAApAAAAAAAowAAAAAAowAAAAAAogAAAAAAogAAAAAA"
++                                + "oQEAAAAA"
++                },
++                "m6D4agQHuQD/v//Bfj+coPhqO6L4ap8BAABcAJyreM3MDEADAC8AEQAAADQBAABMAAAADgAAAAAAAAAAAAAAAGsANwIAAFEA"
++                        + "AACsAAAAcwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABZ8BAADNzMw+AQAAAAAAAAAAAAAAAAAAAAcAEgAAAgAAANRgpWE=");
++    }
++
+     /**
+      * Runs the same checks over every DETAILS/SUMMARY pair below the directory named by the
+      * {@value #RAW_DIR_ENV} environment variable, or {@code ../rawDetails} relative to the
+@@ -209,7 +300,7 @@ public class WorkoutDetailsSummaryConsistencyTest {
+ 
+         final BaseActivitySummary summary = new BaseActivitySummary();
+         summary.setRawSummaryData(summaryBytes);
+-        new WorkoutSummaryParser().parseBinaryData(summary, true);
++        new WorkoutSummaryParser(mock(Context.class, RETURNS_DEEP_STUBS)).parseBinaryData(summary, true);
+         assertNotNull(label + ": summary not decoded", summary.getSummaryData());
+         final ActivitySummaryData data = ActivitySummaryData.fromJson(summary.getSummaryData());
+ 
+@@ -219,7 +310,13 @@ public class WorkoutDetailsSummaryConsistencyTest {
+         boolean hasCadence = false;
+         double speedDistance = 0;
+         boolean hasDistanceSpeed = false;
++        int minHr = Integer.MAX_VALUE;
++        int maxHr = 0;
+         for (final WorkoutDetailRecord r : records) {
++            if (r.hr > 0) {
++                minHr = Math.min(minHr, r.hr);
++                maxHr = Math.max(maxHr, r.hr);
++            }
+             if (r.steps != null) {
+                 steps += r.steps;
+                 hasSteps = true;
+@@ -235,18 +332,34 @@ public class WorkoutDetailsSummaryConsistencyTest {
+         }
+ 
+         final Number summarySteps = data.getNumber("steps", null);
+-        if (hasSteps && summarySteps != null && !within(steps, summarySteps.doubleValue())) {
++        if (hasSteps && summarySteps != null && !within(steps, summarySteps.doubleValue(), TOTAL_TOLERANCE)) {
+             failures.add(label + ": steps " + steps + " vs summary " + summarySteps);
+         }
+         final Number summaryDistance = data.getNumber("distanceMeters", null);
+-        if (hasDistanceSpeed && summaryDistance != null && !within(speedDistance, summaryDistance.doubleValue())) {
++        final double distanceTolerance = fileId.getSubtype() == XiaomiActivityFileId.Subtype.SPORTS_TREADMILL
++                && fileId.getVersion() == 5 ? TREADMILL_V5_DISTANCE_TOLERANCE : TOTAL_TOLERANCE;
++        if (hasDistanceSpeed && summaryDistance != null
++                && !within(speedDistance, summaryDistance.doubleValue(), distanceTolerance)) {
+             failures.add(String.format("%s: distance from speed %.0f m vs summary %s m",
+                     label, speedDistance, summaryDistance));
+         }
++        final Number summaryMaxHr = data.getNumber("maxHR", null);
++        if (maxHr > 0 && summaryMaxHr != null && Math.abs(maxHr - summaryMaxHr.intValue()) > HR_TOLERANCE) {
++            failures.add(label + ": max HR " + maxHr + " vs summary " + summaryMaxHr);
++        }
++        final Number summaryMinHr = data.getNumber("minHR", null);
++        if (maxHr > 0 && summaryMinHr != null && summaryMinHr.intValue() > 0
++                && Math.abs(minHr - summaryMinHr.intValue()) > HR_TOLERANCE) {
++            failures.add(label + ": min HR " + minHr + " vs summary " + summaryMinHr);
++        }
+         Number summaryMaxCadence = data.getNumber("maxCadence", null);
+         if (summaryMaxCadence == null) summaryMaxCadence = data.getNumber("stepRateMax", null);
+         if (summaryMaxCadence == null) summaryMaxCadence = data.getNumber("maxStrokeRate", null);
+-        if (summaryMaxCadence != null && summaryMaxCadence.intValue() > 0) {
++        if (summaryMaxCadence == null) summaryMaxCadence = data.getNumber("maxJumpRate", null);
++        // Walking v1 DETAILS v1 has no cadence column, while its summary carries the peak.
++        final boolean detailsHaveCadence = !(fileId.getSubtype() == XiaomiActivityFileId.Subtype.SPORTS_OUTDOOR_WALKING_V1
++                && fileId.getVersion() == 1);
++        if (detailsHaveCadence && summaryMaxCadence != null && summaryMaxCadence.intValue() > 0) {
+             if (!hasCadence) {
+                 failures.add(label + ": no cadence, summary max " + summaryMaxCadence);
+             } else if (Math.abs(maxCadence - summaryMaxCadence.intValue()) > 1) {
+@@ -256,8 +369,8 @@ public class WorkoutDetailsSummaryConsistencyTest {
+         return failures;
+     }
+ 
+-    private static boolean within(final double actual, final double expected) {
+-        return Math.abs(actual - expected) <= Math.max(2, expected * TOTAL_TOLERANCE);
++    private static boolean within(final double actual, final double expected, final double tolerance) {
++        return Math.abs(actual - expected) <= Math.max(2, expected * tolerance);
+     }
+ 
+     private static byte[] hex(final String s) {
+diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutGpsParserTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutGpsParserTest.java
+new file mode 100644
+index 00000000..5395be68
+--- /dev/null
++++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutGpsParserTest.java
+@@ -0,0 +1,61 @@
++/*  Copyright (C) 2026 Ludwig Ettner
++
++    This file is part of Gadgetbridge.
++
++    Gadgetbridge is free software: you can redistribute it and/or modify
++    it under the terms of the GNU Affero General Public License as published
++    by the Free Software Foundation, either version 3 of the License, or
++    (at your option) any later version.
++
++    Gadgetbridge is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU Affero General Public License for more details.
++
++    You should have received a copy of the GNU Affero General Public License
++    along with this program.  If not, see <https://www.gnu.org/licenses/>. */
++package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.activity.impl;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertNotNull;
++
++import org.junit.Test;
++
++import java.nio.ByteBuffer;
++import java.nio.ByteOrder;
++import java.util.Date;
++
++import nodomain.freeyourgadget.gadgetbridge.model.ActivityPoint;
++import nodomain.freeyourgadget.gadgetbridge.model.ActivityTrack;
++import nodomain.freeyourgadget.gadgetbridge.model.GPSCoordinate;
++import nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.activity.XiaomiActivityFileId;
++import nodomain.freeyourgadget.gadgetbridge.util.CheckSums;
++
++public class WorkoutGpsParserTest {
++    /// GPS v1 samples are time, longitude and latitude only. Their altitude is unknown, not 0,
++    /// so it does not pull the elevation chart and the exports down to sea level.
++    @Test
++    public void v1HasNoAltitude() {
++        final ByteBuffer buf = ByteBuffer.allocate(7 + 1 + 1 + 12 + 4).order(ByteOrder.LITTLE_ENDIAN);
++        buf.put(new byte[7]); // fileId placeholder
++        buf.put((byte) 0);    // padding
++        buf.put((byte) 0xE0); // header
++        buf.putInt(1791113889);
++        buf.putFloat(7.6517577f);
++        buf.putFloat(47.667213f);
++        final byte[] arr = buf.array();
++        buf.putInt(CheckSums.getCRC32(arr, 0, arr.length - 4));
++
++        final XiaomiActivityFileId fileId = new XiaomiActivityFileId(
++                new Date(1791113889000L), 0, 1, 0x06, 0x02, 1);
++        final ActivityTrack track = new WorkoutGpsParser().getActivityTrack(fileId, buf.array());
++
++        assertNotNull(track);
++        assertEquals(1, track.getAllPoints().size());
++        final ActivityPoint point = track.getAllPoints().get(0);
++        assertEquals(47.667213, point.getLocation().getLatitude(), 0.00001);
++        assertFalse(point.getLocation().hasAltitude());
++        assertEquals(GPSCoordinate.UNKNOWN_ALTITUDE, point.getAltitude(), 0.0);
++    }
++}
+diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutSummaryParserTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutSummaryParserTest.java
+index 4d428b70..c888aa81 100644
+--- a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutSummaryParserTest.java
++++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/WorkoutSummaryParserTest.java
+@@ -18,7 +18,12 @@ package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.activity.imp
+ 
+ import static org.junit.Assert.assertEquals;
+ import static org.junit.Assert.assertNotNull;
++import static org.junit.Assert.assertNull;
+ import static org.junit.Assert.assertTrue;
++import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
++import static org.mockito.Mockito.mock;
++
++import android.content.Context;
+ 
+ import org.junit.Test;
+ 
+@@ -80,11 +85,26 @@ public class WorkoutSummaryParserTest {
+                     + "FBwAAtAMAANUAAADoAVMRAABmZiZAACcDAAAAAAAAAACIAAMAAAAAAAAAAAAAAAAAAAAA"
+                     + "aQBdAAcAAEblwNo=";
+ 
++    /** Outdoor walking v9, 4 Jan 2026, workout load 28, vitality +10. */
++    private static final String OUTDOOR_WALKING_V9_04JAN =
++            "glJaaQQJ2QD3///4P4AAf/AAAAAfAgCDUlppIVhaaZ0FAACdBQAACAoAAM8ArwAjAgAA1gEAAFYDAABv3s1ANA31"
++                    + "QKYLAABVAH8AhwCHo2MAAAAAAAAAAAAAAAAAAAAAAAAAAGZmJkAAAAAAAAAAAAAAAAAAABAAAAAAAADVAAAA"
++                    + "bQIAAO8BAABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABwAAQAA"
++                    + "AAAAAAAAAAAAAAAACgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
++                    + "AAAAAAAAAAAAAAAAAAAAAAAAAAALE479";
++
++    @Test
++    public void outdoorWalkingV9_readsLoadAndVitality() {
++        final ActivitySummaryData data = parse(OUTDOOR_WALKING_V9_04JAN);
++        assertEquals(28d, num(data, ActivitySummaryEntries.WORKOUT_LOAD), 0.001);
++        assertEquals(10d, num(data, ActivitySummaryEntries.VITALITY_GAIN), 0.001);
++    }
++
+     private static ActivitySummaryData parse(final String base64) {
+         final byte[] bytes = Base64.getDecoder().decode(base64);
+         final BaseActivitySummary summary = new BaseActivitySummary();
+         summary.setRawSummaryData(bytes);
+-        new WorkoutSummaryParser().parseBinaryData(summary, true);
++        new WorkoutSummaryParser(mock(Context.class, RETURNS_DEEP_STUBS)).parseBinaryData(summary, true);
+         final String json = summary.getSummaryData();
+         assertNotNull("parser should populate summaryData", json);
+         return ActivitySummaryData.fromJson(json);
+@@ -206,6 +226,8 @@ public class WorkoutSummaryParserTest {
+                 + num(data, ActivitySummaryEntries.HR_ZONE_WARM_UP);
+         assertEquals("heart rate zones should add up to the active seconds",
+                 num(data, ActivitySummaryEntries.ACTIVE_SECONDS), zones, 0.001);
++
++        assertEquals(2, num(data, ActivitySummaryEntries.WORKOUT_LOAD), 0.001);
+     }
+ 
+     /** Outdoor cycling v8 (Smart Band 10 Pro), 23 Sep 2026, 5.28 km ride, no route. */
+@@ -218,7 +240,7 @@ public class WorkoutSummaryParserTest {
+     public void outdoorCyclingV8_extractsStatsZonesLoadVitality() {
+         final BaseActivitySummary summary = new BaseActivitySummary();
+         summary.setRawSummaryData(Base64.getDecoder().decode(OUTDOOR_CYCLING_V8_23SEP));
+-        new WorkoutSummaryParser().parseBinaryData(summary, true);
++        new WorkoutSummaryParser(mock(Context.class, RETURNS_DEEP_STUBS)).parseBinaryData(summary, true);
+         assertEquals(ActivityKind.OUTDOOR_CYCLING.getCode(), summary.getActivityKind());
+ 
+         final ActivitySummaryData data = ActivitySummaryData.fromJson(summary.getSummaryData());
+@@ -292,7 +314,7 @@ public class WorkoutSummaryParserTest {
+         bytes[5] = 99; // fileId version byte
+         final BaseActivitySummary summary = new BaseActivitySummary();
+         summary.setRawSummaryData(bytes);
+-        new WorkoutSummaryParser().parseBinaryData(summary, true);
++        new WorkoutSummaryParser(mock(Context.class, RETURNS_DEEP_STUBS)).parseBinaryData(summary, true);
+         assertEquals(ActivityKind.OUTDOOR_CYCLING.getCode(), summary.getActivityKind());
+     }
+ 
+@@ -309,7 +331,7 @@ public class WorkoutSummaryParserTest {
+         final byte[] bytes = Base64.getDecoder().decode(OUTDOOR_RUN_V5_30SEP);
+         final BaseActivitySummary summary = new BaseActivitySummary();
+         summary.setRawSummaryData(bytes);
+-        new WorkoutSummaryParser().parseBinaryData(summary, true);
++        new WorkoutSummaryParser(mock(Context.class, RETURNS_DEEP_STUBS)).parseBinaryData(summary, true);
+         assertEquals(ActivityKind.OUTDOOR_RUNNING.getCode(), summary.getActivityKind());
+ 
+         final ActivitySummaryData data = parse(OUTDOOR_RUN_V5_30SEP);
+@@ -386,6 +408,11 @@ public class WorkoutSummaryParserTest {
+         assertEquals(118d, num(data, ActivitySummaryEntries.HR_MIN), 0.001);
+         assertEquals(156d, num(data, ActivitySummaryEntries.HR_MAX), 0.001);
+         assertEquals(147d, num(data, ActivitySummaryEntries.HR_AVG), 0.001);
++
++        assertEquals(774d, num(data, ActivitySummaryEntries.CALORIES_TOTAL), 0.001);
++        assertEquals(0.3d, num(data, ActivitySummaryEntries.TRAINING_EFFECT_ANAEROBIC), 0.001);
++        assertEquals(96d, num(data, ActivitySummaryEntries.WORKOUT_LOAD), 0.001);
++        assertEquals(3d, num(data, ActivitySummaryEntries.VITALITY_GAIN), 0.001);
+     }
+ 
+     /** Outdoor cycling v2 v3 (Mi Watch Color Sport), 4 Oct 2026, 18.09 km ride. */
+@@ -403,7 +430,7 @@ public class WorkoutSummaryParserTest {
+     public void outdoorCyclingV2V3_extractsStatsAltitudeZones() {
+         final BaseActivitySummary summary = new BaseActivitySummary();
+         summary.setRawSummaryData(Base64.getDecoder().decode(OUTDOOR_CYCLING_V2_V3_04OCT));
+-        new WorkoutSummaryParser().parseBinaryData(summary, true);
++        new WorkoutSummaryParser(mock(Context.class, RETURNS_DEEP_STUBS)).parseBinaryData(summary, true);
+         assertEquals(ActivityKind.OUTDOOR_CYCLING.getCode(), summary.getActivityKind());
+         assertEquals(1791123696000L, summary.getEndTime().getTime());
+ 
+@@ -436,7 +463,7 @@ public class WorkoutSummaryParserTest {
+     public void outdoorWalkingV1V3_extractsStatsAltitude() {
+         final BaseActivitySummary summary = new BaseActivitySummary();
+         summary.setRawSummaryData(Base64.getDecoder().decode(OUTDOOR_WALKING_V1_V3_03OCT));
+-        new WorkoutSummaryParser().parseBinaryData(summary, true);
++        new WorkoutSummaryParser(mock(Context.class, RETURNS_DEEP_STUBS)).parseBinaryData(summary, true);
+         assertEquals(ActivityKind.WALKING.getCode(), summary.getActivityKind());
+ 
+         final ActivitySummaryData data = ActivitySummaryData.fromJson(summary.getSummaryData());
+@@ -457,4 +484,201 @@ public class WorkoutSummaryParserTest {
+         assertEquals(0.3, num(data, ActivitySummaryEntries.TRAINING_EFFECT_AEROBIC), 0.01);
+         assertEquals(127, num(data, ActivitySummaryEntries.CALORIES_TOTAL), 0.001);
+     }
++
++    /** Outdoor walking v1 v4 (Redmi Watch 2 Lite), 7 Dec 2026, 1.22 km walk (#7422). */
++    private static final String OUTDOOR_WALKING_V1_V4_07DEC =
++            "ok4WawwEiQD/+AP/+KJOFmuEURZr2gIAAMAEAABnAEgCAAAAAAAA3RAaQdUFAACuAIScagAAAAAAAAAAAAAA"
++                    + "AAAAAAAAAAAAAABIQgAyAQAAAAAAOAAAAK0BAADTAAAAIQAAAHUAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
++                    + "AAAAAACo8V7Y";
++
++    /** The values the watch and the official app show for this walk: 12:10, 1.22 km, 103 active
++     *  and 117 total kcal, 1493 steps, HR 132 avg and 156 max, 9'45" best km, cadence peak 174,
++     *  zones 33 s, 3:31, 7:09, 56 s, 0 s. */
++    @Test
++    public void outdoorWalkingV1V4_matchesWatch() {
++        final BaseActivitySummary summary = new BaseActivitySummary();
++        summary.setRawSummaryData(Base64.getDecoder().decode(OUTDOOR_WALKING_V1_V4_07DEC));
++        new WorkoutSummaryParser(mock(Context.class, RETURNS_DEEP_STUBS)).parseBinaryData(summary, true);
++        assertEquals(ActivityKind.WALKING.getCode(), summary.getActivityKind());
++        assertEquals(1796624772000L, summary.getEndTime().getTime());
++
++        final ActivitySummaryData data = ActivitySummaryData.fromJson(summary.getSummaryData());
++        assertEquals(730, num(data, ActivitySummaryEntries.ACTIVE_SECONDS), 0.001);
++        assertEquals(1216, num(data, ActivitySummaryEntries.DISTANCE_METERS), 0.001);
++        assertEquals(103, num(data, ActivitySummaryEntries.CALORIES_BURNT), 0.001);
++        assertEquals(117, num(data, ActivitySummaryEntries.CALORIES_TOTAL), 0.001);
++        assertEquals(584, num(data, ActivitySummaryEntries.PACE_MAX), 0.001);
++        assertEquals(1493, num(data, ActivitySummaryEntries.STEPS), 0.001);
++        assertEquals(174, num(data, ActivitySummaryEntries.CADENCE_MAX), 0.001);
++        assertEquals(132, num(data, ActivitySummaryEntries.HR_AVG), 0.001);
++        assertEquals(156, num(data, ActivitySummaryEntries.HR_MAX), 0.001);
++        assertEquals(106, num(data, ActivitySummaryEntries.HR_MIN), 0.001);
++        assertEquals(0, num(data, ActivitySummaryEntries.HR_ZONE_EXTREME), 0.001);
++        assertEquals(56, num(data, ActivitySummaryEntries.HR_ZONE_ANAEROBIC), 0.001);
++        assertEquals(429, num(data, ActivitySummaryEntries.HR_ZONE_AEROBIC), 0.001);
++        assertEquals(211, num(data, ActivitySummaryEntries.HR_ZONE_FAT_BURN), 0.001);
++        assertEquals(33, num(data, ActivitySummaryEntries.HR_ZONE_WARM_UP), 0.001);
++        assertNull(data.getNumber(ActivitySummaryEntries.TRAINING_EFFECT_AEROBIC, null));
++        assertNull(data.getNumber(ActivitySummaryEntries.RECOVERY_TIME, null));
++    }
++
++    /** Freestyle v11 (Smart Band 10 Pro), 14 Nov 2026, weightlifting, paused between sets. */
++    private static final String FREESTYLE_V11_WEIGHTLIFTING =
++            "bJX4agQLoQD+Bv/384AfbJX4ak2Y+Gr+AAAAIQB+m2IAAAAAAAAzMzM/AQAlAAAAAAAFAAAAUgAA" +
++            "AH8AAAAeAAAAAAAAAAApAP4AAAAAAAAAAQAAAAAAOwEAAAAAAAAAAAMAAAMAAAAAAAAAAAAAAAAA" +
++            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAABEP7VU";
++
++    /** Freestyle v11 (Smart Band 10 Pro), 14 Nov 2026, cross training. */
++    private static final String FREESTYLE_V11_CROSS_TRAINING =
++            "n534agQLoQD+Bv/384Afn534auae+Gq0AAAAHwCSoYIAAAAAAADNzIw/AgAlAAAAAABRAAAAVwAA" +
++            "AAkAAAAAAAAAAAAAAAAlALQAAAAAAAAAAQAAAAAANQEAAAAAAAAAAAUAAAIAAAAAAAAAAAAAAAAA" +
++            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAACYiQ/j";
++
++    /** Freestyle v12 (Smart Band 11), 8 Dec 2026, somatosensory game, 74 min. */
++    private static final String FREESTYLE_V12_SOMATOSENSORY =
++            "fm8Ya/QMoQD+Bv/3+4APfm8Ya9eAGGtYEQAAJgOHqVUAAAAAAABToTdAAwAUAAAAAABtAAAA9gkA" +
++            "ALYFAAD6AAAAAAAAAADGA1gRAAAAAAAAAQAAAAAAKgMAAIwKAAAAAFMAAi0AAAAAAAAAAAAAAAAA" +
++            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAABunilQ";
++
++    /** Jump rope v7 (Smart Band 10 Pro), 14 Nov 2026, 567 jumps in 5 sets, 7 trips. */
++    private static final String JUMP_ROPE_V7_14NOV =
++            "m6D4agQHuQD/v//Bfj+coPhqO6L4ap8BAABcAJyreM3MDEADAC8AEQAAADQBAABMAAAADgAAAAAA" +
++            "AAAAAAAAAGsANwIAAFEAAACsAAAAcwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABZ8BAADNzMw+AQAA" +
++            "AAAAAAAAAAAAAAAAAAcAEgAAAgAAANRgpWE=";
++
++    /** Treadmill v13 (Smart Band 10 Pro), 18 Nov 2026, 1.87 km (calibrated to 1.98 km). */
++    private static final String TREADMILL_V13_18NOV =
++            "A9b9agQNjQD7/4/+C/gf/AAADP8E1v1qEdv9avIEAABLBwAA5gCmAgAAKAIAANsDAAAtCQAATgBw" +
++            "AHgAfotJmpnZPwAAAAAHAAAAAAAAAAAANAAAAPoDAACwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
++            "AAAAABMB8gQAAAAAAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC8BwAAEAAAAAAAAAAD" +
++            "AAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAEAL0AQAAAAAAAEMAMgBNADUAJwA/AJMCAAAAAAAA" +
++            "AAAAAAAAAAAAAAAAAEzwbmg=";
++
++    @Test
++    public void freestyleV11_weightlifting() {
++        final BaseActivitySummary summary = parseSummary(FREESTYLE_V11_WEIGHTLIFTING);
++        assertEquals(ActivityKind.WEIGHTLIFTING.getCode(), summary.getActivityKind());
++        assertEquals(1794676813_000L, summary.getEndTime().getTime());
++
++        final ActivitySummaryData data = ActivitySummaryData.fromJson(summary.getSummaryData());
++        assertEquals(254, num(data, ActivitySummaryEntries.ACTIVE_SECONDS), 0.001);
++        assertEquals(33, num(data, ActivitySummaryEntries.CALORIES_BURNT), 0.001);
++        assertEquals(41, num(data, ActivitySummaryEntries.CALORIES_TOTAL), 0.001);
++        assertEquals(126, num(data, ActivitySummaryEntries.HR_AVG), 0.001);
++        assertEquals(155, num(data, ActivitySummaryEntries.HR_MAX), 0.001);
++        assertEquals(98, num(data, ActivitySummaryEntries.HR_MIN), 0.001);
++        assertEquals(0.7, num(data, ActivitySummaryEntries.TRAINING_EFFECT_AEROBIC), 0.01);
++        assertEquals(37, num(data, ActivitySummaryEntries.RECOVERY_TIME), 0.001);
++        assertEquals(5, num(data, ActivitySummaryEntries.HR_ZONE_ANAEROBIC), 0.001);
++        assertEquals(82, num(data, ActivitySummaryEntries.HR_ZONE_AEROBIC), 0.001);
++        assertEquals(127, num(data, ActivitySummaryEntries.HR_ZONE_FAT_BURN), 0.001);
++        assertEquals(30, num(data, ActivitySummaryEntries.HR_ZONE_WARM_UP), 0.001);
++        assertEquals(3, num(data, ActivitySummaryEntries.WORKOUT_LOAD), 0.001);
++        assertEquals(3, num(data, ActivitySummaryEntries.VITALITY_GAIN), 0.001);
++    }
++
++    @Test
++    public void freestyleV11_crossTraining() {
++        final BaseActivitySummary summary = parseSummary(FREESTYLE_V11_CROSS_TRAINING);
++        assertEquals(ActivityKind.CROSS_TRAINING.getCode(), summary.getActivityKind());
++
++        final ActivitySummaryData data = ActivitySummaryData.fromJson(summary.getSummaryData());
++        assertEquals(180, num(data, ActivitySummaryEntries.ACTIVE_SECONDS), 0.001);
++        assertEquals(31, num(data, ActivitySummaryEntries.CALORIES_BURNT), 0.001);
++        assertEquals(146, num(data, ActivitySummaryEntries.HR_AVG), 0.001);
++        assertEquals(161, num(data, ActivitySummaryEntries.HR_MAX), 0.001);
++        assertEquals(130, num(data, ActivitySummaryEntries.HR_MIN), 0.001);
++        assertEquals(1.1, num(data, ActivitySummaryEntries.TRAINING_EFFECT_AEROBIC), 0.01);
++        assertEquals(81, num(data, ActivitySummaryEntries.HR_ZONE_ANAEROBIC), 0.001);
++        assertEquals(87, num(data, ActivitySummaryEntries.HR_ZONE_AEROBIC), 0.001);
++        assertEquals(9, num(data, ActivitySummaryEntries.HR_ZONE_FAT_BURN), 0.001);
++        assertEquals(5, num(data, ActivitySummaryEntries.WORKOUT_LOAD), 0.001);
++        assertEquals(2, num(data, ActivitySummaryEntries.VITALITY_GAIN), 0.001);
++    }
++
++    /** Expected values as shown on the band. */
++    @Test
++    public void freestyleV12_somatosensoryGame() {
++        final BaseActivitySummary summary = parseSummary(FREESTYLE_V12_SOMATOSENSORY);
++        assertEquals(ActivityKind.SOMATOSENSORY_GAME.getCode(), summary.getActivityKind());
++
++        final ActivitySummaryData data = ActivitySummaryData.fromJson(summary.getSummaryData());
++        assertEquals(4440, num(data, ActivitySummaryEntries.ACTIVE_SECONDS), 0.001);
++        assertEquals(806, num(data, ActivitySummaryEntries.CALORIES_BURNT), 0.001);
++        assertEquals(2700, num(data, ActivitySummaryEntries.TIME_GOAL), 0.001);
++        assertEquals(135, num(data, ActivitySummaryEntries.HR_AVG), 0.001);
++        assertEquals(169, num(data, ActivitySummaryEntries.HR_MAX), 0.001);
++        assertEquals(83, num(data, ActivitySummaryEntries.WORKOUT_LOAD), 0.001);
++        assertEquals(20, num(data, ActivitySummaryEntries.RECOVERY_TIME), 0.001);
++        assertEquals(45, num(data, ActivitySummaryEntries.VITALITY_GAIN), 0.001);
++        assertEquals(0, num(data, ActivitySummaryEntries.HR_ZONE_EXTREME), 0.001);
++        assertEquals(109, num(data, ActivitySummaryEntries.HR_ZONE_ANAEROBIC), 0.001);
++        assertEquals(2550, num(data, ActivitySummaryEntries.HR_ZONE_AEROBIC), 0.001);
++        assertEquals(1462, num(data, ActivitySummaryEntries.HR_ZONE_FAT_BURN), 0.001);
++        assertEquals(250, num(data, ActivitySummaryEntries.HR_ZONE_WARM_UP), 0.001);
++    }
++
++    @Test
++    public void jumpRopeV7() {
++        final BaseActivitySummary summary = parseSummary(JUMP_ROPE_V7_14NOV);
++        assertEquals(ActivityKind.JUMP_ROPING.getCode(), summary.getActivityKind());
++
++        final ActivitySummaryData data = ActivitySummaryData.fromJson(summary.getSummaryData());
++        assertEquals(415, num(data, ActivitySummaryEntries.ACTIVE_SECONDS), 0.001);
++        assertEquals(92, num(data, ActivitySummaryEntries.CALORIES_BURNT), 0.001);
++        assertEquals(107, num(data, ActivitySummaryEntries.CALORIES_TOTAL), 0.001);
++        assertEquals(156, num(data, ActivitySummaryEntries.HR_AVG), 0.001);
++        assertEquals(171, num(data, ActivitySummaryEntries.HR_MAX), 0.001);
++        assertEquals(120, num(data, ActivitySummaryEntries.HR_MIN), 0.001);
++        assertEquals(2.2, num(data, ActivitySummaryEntries.TRAINING_EFFECT_AEROBIC), 0.01);
++        assertEquals(0.4, num(data, ActivitySummaryEntries.TRAINING_EFFECT_ANAEROBIC), 0.01);
++        assertEquals(47, num(data, ActivitySummaryEntries.RECOVERY_TIME), 0.001);
++        assertEquals(17, num(data, ActivitySummaryEntries.HR_ZONE_EXTREME), 0.001);
++        assertEquals(308, num(data, ActivitySummaryEntries.HR_ZONE_ANAEROBIC), 0.001);
++        assertEquals(76, num(data, ActivitySummaryEntries.HR_ZONE_AEROBIC), 0.001);
++        assertEquals(14, num(data, ActivitySummaryEntries.HR_ZONE_FAT_BURN), 0.001);
++        assertEquals(567, num(data, ActivitySummaryEntries.JUMPS), 0.001);
++        assertEquals(81, num(data, ActivitySummaryEntries.JUMP_RATE_AVG), 0.001);
++        assertEquals(172, num(data, ActivitySummaryEntries.JUMP_RATE_MAX), 0.001);
++        assertEquals(7, num(data, ActivitySummaryEntries.JUMP_ROPE_INTERRUPTIONS), 0.001);
++        assertEquals(18, num(data, ActivitySummaryEntries.WORKOUT_LOAD), 0.001);
++        assertEquals(2, num(data, ActivitySummaryEntries.VITALITY_GAIN), 0.001);
++    }
++
++    @Test
++    public void treadmillV13() {
++        final BaseActivitySummary summary = parseSummary(TREADMILL_V13_18NOV);
++        assertEquals(ActivityKind.TREADMILL.getCode(), summary.getActivityKind());
++
++        final ActivitySummaryData data = ActivitySummaryData.fromJson(summary.getSummaryData());
++        assertEquals(1266, num(data, ActivitySummaryEntries.ACTIVE_SECONDS), 0.001);
++        assertEquals(1867, num(data, ActivitySummaryEntries.DISTANCE_METERS), 0.001);
++        assertEquals(1980, num(data, ActivitySummaryEntries.DISTANCE_METERS_CALIBRATED), 0.001);
++        assertEquals(230, num(data, ActivitySummaryEntries.CALORIES_BURNT), 0.001);
++        assertEquals(275, num(data, ActivitySummaryEntries.CALORIES_TOTAL), 0.001);
++        assertEquals(678, num(data, ActivitySummaryEntries.PACE_AVG_SECONDS_KM), 0.001);
++        assertEquals(2349, num(data, ActivitySummaryEntries.STEPS), 0.001);
++        assertEquals(78, num(data, ActivitySummaryEntries.STEP_LENGTH_AVG), 0.001);
++        assertEquals(112, num(data, ActivitySummaryEntries.CADENCE_AVG), 0.001);
++        assertEquals(120, num(data, ActivitySummaryEntries.CADENCE_MAX), 0.001);
++        assertEquals(126, num(data, ActivitySummaryEntries.HR_AVG), 0.001);
++        assertEquals(139, num(data, ActivitySummaryEntries.HR_MAX), 0.001);
++        assertEquals(73, num(data, ActivitySummaryEntries.HR_MIN), 0.001);
++        assertEquals(1.7, num(data, ActivitySummaryEntries.TRAINING_EFFECT_AEROBIC), 0.01);
++        assertEquals(7, num(data, ActivitySummaryEntries.RECOVERY_TIME), 0.001);
++        assertEquals(52, num(data, ActivitySummaryEntries.HR_ZONE_AEROBIC), 0.001);
++        assertEquals(1018, num(data, ActivitySummaryEntries.HR_ZONE_FAT_BURN), 0.001);
++        assertEquals(176, num(data, ActivitySummaryEntries.HR_ZONE_WARM_UP), 0.001);
++        assertEquals(16, num(data, ActivitySummaryEntries.WORKOUT_LOAD), 0.001);
++        assertEquals(2, num(data, ActivitySummaryEntries.VITALITY_GAIN), 0.001);
++    }
++
++    private static BaseActivitySummary parseSummary(final String base64) {
++        final BaseActivitySummary summary = new BaseActivitySummary();
++        summary.setRawSummaryData(Base64.getDecoder().decode(base64));
++        new WorkoutSummaryParser(mock(Context.class, RETURNS_DEEP_STUBS)).parseBinaryData(summary, true);
++        assertNotNull("parser should populate summaryData", summary.getSummaryData());
++        return summary;
++    }
++
+ }
+diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/XiaomiSimpleActivityParserTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/XiaomiSimpleActivityParserTest.java
+new file mode 100644
+index 00000000..06a10e83
+--- /dev/null
++++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/XiaomiSimpleActivityParserTest.java
+@@ -0,0 +1,55 @@
++/*  Copyright (C) 2026 Dany Mestas
++
++    This file is part of Gadgetbridge.
++
++    Gadgetbridge is free software: you can redistribute it and/or modify
++    it under the terms of the GNU Affero General Public License as published
++    by the Free Software Foundation, either version 3 of the License, or
++    (at your option) any later version.
++
++    Gadgetbridge is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU Affero General Public License for more details.
++
++    You should have received a copy of the GNU Affero General Public License
++    along with this program.  If not, see <https://www.gnu.org/licenses/>. */
++package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.activity.impl;
++
++import static org.junit.Assert.assertEquals;
++import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
++import static org.mockito.Mockito.mock;
++
++import android.content.Context;
++
++import org.junit.Test;
++
++import java.nio.ByteBuffer;
++import java.nio.ByteOrder;
++
++import nodomain.freeyourgadget.gadgetbridge.entities.BaseActivitySummary;
++import nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryData;
++import nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries;
++
++public class XiaomiSimpleActivityParserTest {
++    @Test
++    public void shortsAreUnsigned() {
++        final XiaomiSimpleActivityParser parser = new XiaomiSimpleActivityParser.Builder()
++                .setHeaderSize(1)
++                .addShort(ActivitySummaryEntries.STEPS, ActivitySummaryEntries.UNIT_STEPS)
++                .addShort(ActivitySummaryEntries.PROJECTED_TIME_MARATHON, ActivitySummaryEntries.UNIT_SECONDS, 0.5)
++                .build();
++        final ByteBuffer buf = ByteBuffer.wrap(new byte[]{
++                (byte) 0xC0,
++                (byte) 0x50, (byte) 0xC3, // 50000
++                (byte) 0xFE, (byte) 0xFF, // 65534
++        }).order(ByteOrder.LITTLE_ENDIAN);
++        final BaseActivitySummary summary = new BaseActivitySummary();
++
++        parser.parse(mock(Context.class, RETURNS_DEEP_STUBS), summary, buf);
++
++        final ActivitySummaryData data = ActivitySummaryData.fromJson(summary.getSummaryData());
++        assertEquals(50000, data.getNumber(ActivitySummaryEntries.STEPS, null).intValue());
++        assertEquals(32767, data.getNumber(ActivitySummaryEntries.PROJECTED_TIME_MARATHON, null).intValue());
++    }
++}

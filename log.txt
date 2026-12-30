@@ -1,0 +1,1 @@
+b853cd56 2026-12-28 Kerem Burak Yılmaz Garmin: make FitWeatherTest independent of the system time zone

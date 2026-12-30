@@ -1,0 +1,2 @@
+7438 ac2b5ffd 2026-09-17 Xiaomi: Parse Mi Band 10 Pro sleep format version 6
+7523 092dffdb 2026-12-04 Xiaomi: Parse sleep details v6 summaries and stages

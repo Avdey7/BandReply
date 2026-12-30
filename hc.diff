@@ -1,0 +1,499 @@
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/HealthConnectPermissionManager.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/HealthConnectPermissionManager.kt
+index 3e068486..ae4a76c5 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/HealthConnectPermissionManager.kt
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/HealthConnectPermissionManager.kt
+@@ -62,6 +62,7 @@ object HealthConnectPermissionManager {
+         TEMPERATURE,
+         RESPIRATORY_RATE,
+         RESTING_HEART_RATE,
++        BASAL_METABOLIC_RATE,
+         BLOOD_GLUCOSE,
+         BLOOD_PRESSURE,
+         HYDRATION,
+@@ -85,6 +86,7 @@ object HealthConnectPermissionManager {
+             HealthConnectDataType.SPO2 -> setOf(HealthPermission.getWritePermission(OxygenSaturationRecord::class))
+             HealthConnectDataType.RESPIRATORY_RATE -> setOf(HealthPermission.getWritePermission(RespiratoryRateRecord::class))
+             HealthConnectDataType.RESTING_HEART_RATE -> setOf(HealthPermission.getWritePermission(RestingHeartRateRecord::class))
++            HealthConnectDataType.BASAL_METABOLIC_RATE -> setOf(HealthPermission.getWritePermission(BasalMetabolicRateRecord::class))
+             HealthConnectDataType.BLOOD_GLUCOSE -> setOf(HealthPermission.getWritePermission(BloodGlucoseRecord::class))
+             HealthConnectDataType.BLOOD_PRESSURE -> setOf(HealthPermission.getWritePermission(BloodPressureRecord::class))
+             HealthConnectDataType.HYDRATION -> setOf(HealthPermission.getWritePermission(HydrationRecord::class))
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/HealthConnectUtils.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/HealthConnectUtils.kt
+index 0c4b5941..0739dee0 100755
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/HealthConnectUtils.kt
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/HealthConnectUtils.kt
+@@ -34,6 +34,7 @@ import nodomain.freeyourgadget.gadgetbridge.R
+ import nodomain.freeyourgadget.gadgetbridge.database.DBHandler
+ import nodomain.freeyourgadget.gadgetbridge.database.DBHelper
+ import nodomain.freeyourgadget.gadgetbridge.devices.DeviceCoordinator
++import nodomain.freeyourgadget.gadgetbridge.devices.GenericMetricSampleProvider
+ import nodomain.freeyourgadget.gadgetbridge.devices.GlucoseSampleProvider
+ import nodomain.freeyourgadget.gadgetbridge.devices.SampleProvider
+ import nodomain.freeyourgadget.gadgetbridge.devices.TimeSampleProvider
+@@ -44,6 +45,7 @@ import nodomain.freeyourgadget.gadgetbridge.entities.HealthConnectSyncState
+ import nodomain.freeyourgadget.gadgetbridge.entities.HealthConnectSyncStateDao
+ import nodomain.freeyourgadget.gadgetbridge.entities.HealthConnectWorkoutSyncFailureDao
+ import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice
++import nodomain.freeyourgadget.gadgetbridge.model.MetricSample
+ import nodomain.freeyourgadget.gadgetbridge.model.ActivitySample
+ import nodomain.freeyourgadget.gadgetbridge.model.SleepSession
+ import nodomain.freeyourgadget.gadgetbridge.util.GBPrefs
+@@ -336,7 +338,12 @@ class HealthConnectUtils {
+ 
+ 
+                 val metadata = when (dataType) {
+-                    HealthConnectPermissionManager.HealthConnectDataType.ACTIVITY -> Metadata.activelyRecorded(device)
++                    HealthConnectPermissionManager.HealthConnectDataType.HYDRATION -> Metadata.manualEntry(device)
++
++                    HealthConnectPermissionManager.HealthConnectDataType.BLOOD_GLUCOSE,
++                    HealthConnectPermissionManager.HealthConnectDataType.BLOOD_PRESSURE,
++                    HealthConnectPermissionManager.HealthConnectDataType.WEIGHT -> Metadata.activelyRecorded(device)
++
+                     else -> Metadata.autoRecorded(device)
+                 }
+ 
+@@ -490,7 +497,7 @@ class HealthConnectUtils {
+                         val syncState = HealthConnectSyncState(
+                             deviceFromDb.id!!,
+                             dataType.name,
+-                            timestampToPersistForThisDataType.epochSecond
++                            syncCursorToStored(timestampToPersistForThisDataType)
+                         )
+ 
+                         LOG.info("$HC_SYNC_TAG Updating Health Connect sync state for device {}, data type {} to timestamp: {}", gbDevice.aliasOrName, dataType.name, timestampToPersistForThisDataType)
+@@ -546,10 +553,17 @@ class HealthConnectUtils {
+         private const val INITIAL_DELAY_MS = 1000L
+         internal const val HC_SYNC_TAG = "[HC_SYNC]"
+ 
++        private const val LEGACY_SECONDS_THRESHOLD = 100_000_000_000L
++
++        internal fun storedSyncCursorToMillis(stored: Long): Long =
++            if (stored < LEGACY_SECONDS_THRESHOLD) stored * 1000L else stored
++
++        internal fun syncCursorToStored(cursor: Instant): Long = cursor.toEpochMilli()
++
+         // Floor the sync-start at 2015 (Gadgetbridge predates it). A bogus near-epoch sample
+         // timestamp otherwise resolves the start to ~1970 and triggers a full historical resync.
+         private const val MIN_VALID_SAMPLE_SECONDS = 1420070400L // 2015-01-01T00:00:00Z
+-        private const val MIN_VALID_SAMPLE_MILLIS = MIN_VALID_SAMPLE_SECONDS * 1000
++        internal const val MIN_VALID_SAMPLE_MILLIS = MIN_VALID_SAMPLE_SECONDS * 1000
+ 
+         /**
+          * Deletes the sync state of [dataType] for [gbDevice].
+@@ -644,16 +658,17 @@ class HealthConnectUtils {
+             syncState: HealthConnectSyncState?
+         ): Instant? {
+             if (syncState != null) {
+-                CompanionLogger.info("$HC_SYNC_TAG Found existing sync state for {}({}), last sync was at: {}", gbDevice.aliasOrName, dataType.name, Instant.ofEpochSecond(syncState.lastSyncTimestamp))
+-                return Instant.ofEpochSecond(syncState.lastSyncTimestamp)
++                CompanionLogger.info("$HC_SYNC_TAG Found existing sync state for {}({}), last sync was at: {}", gbDevice.aliasOrName, dataType.name, Instant.ofEpochMilli(storedSyncCursorToMillis(syncState.lastSyncTimestamp)))
++                return Instant.ofEpochMilli(storedSyncCursorToMillis(syncState.lastSyncTimestamp))
+             }
+ 
+             val initialSyncPrefs = context.getSharedPreferences(GBPrefs.HEALTH_CONNECT_SETTINGS, Context.MODE_PRIVATE)
+             val initialSyncStartTs = initialSyncPrefs.getLong(GBPrefs.HEALTH_CONNECT_INITIAL_SYNC_START_TS, -1L)
+ 
+             if (initialSyncStartTs != -1L) {
+-                CompanionLogger.info("$HC_SYNC_TAG Using initial sync start timestamp for {}({}): {} ({})", gbDevice.aliasOrName, dataType.name, initialSyncStartTs, Instant.ofEpochSecond(initialSyncStartTs))
+-                return Instant.ofEpochSecond(initialSyncStartTs)
++                val start = Instant.ofEpochSecond(initialSyncStartTs).minusSeconds(1)
++                CompanionLogger.info("$HC_SYNC_TAG Using initial sync start timestamp for {}({}): {} ({})", gbDevice.aliasOrName, dataType.name, initialSyncStartTs, start)
++                return start
+             }
+ 
+             val firstTs = getFirstSampleTimestamp(deviceCoordinator, gbDevice, db, dataType)
+@@ -738,6 +753,10 @@ class HealthConnectUtils {
+                     healthConnectClient, gbDevice, metadata, offset,
+                     currentSliceStartTs, currentSliceEndTs, grantedPermissions
+                 ))
++                HealthConnectPermissionManager.HealthConnectDataType.BASAL_METABOLIC_RATE -> sliceStats.add(BasalMetabolicRateSyncer.sync(
++                    healthConnectClient, gbDevice, metadata, offset,
++                    currentSliceStartTs, currentSliceEndTs, grantedPermissions
++                ))
+                 HealthConnectPermissionManager.HealthConnectDataType.BLOOD_GLUCOSE -> sliceStats.add(BloodGlucoseSyncer.sync(
+                     healthConnectClient, gbDevice, metadata, offset,
+                     currentSliceStartTs, currentSliceEndTs, grantedPermissions
+@@ -861,6 +880,11 @@ class HealthConnectUtils {
+             dataType: HealthConnectPermissionManager.HealthConnectDataType
+         ): Instant? {
+             return when (val provider = getProviderForDataType(deviceCoordinator, device, db, dataType)) {
++                // The metrics table holds every metric: bound the range by the synced metric only,
++                // otherwise samples of other metrics widen it for nothing.
++                is GenericMetricSampleProvider -> {
++                    provider.getLatestSample(MetricSample.Metric.GENERIC_RESTING_METABOLIC_RATE)?.timestamp?.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it) }
++                }
+                 is TimeSampleProvider<*> -> {
+                     provider.latestSample?.timestamp?.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it) }
+                 }
+@@ -896,6 +920,7 @@ class HealthConnectUtils {
+                 HealthConnectPermissionManager.HealthConnectDataType.HRV -> coordinator.getHrvValueSampleProvider(device, db.daoSession)
+                 HealthConnectPermissionManager.HealthConnectDataType.RESPIRATORY_RATE -> coordinator.getRespiratoryRateSampleProvider(device, db.daoSession)
+                 HealthConnectPermissionManager.HealthConnectDataType.RESTING_HEART_RATE -> coordinator.getHeartRateRestingSampleProvider(device, db.daoSession)
++                HealthConnectPermissionManager.HealthConnectDataType.BASAL_METABOLIC_RATE -> coordinator.getMetricsSampleProvider(device, db.daoSession)
+                 HealthConnectPermissionManager.HealthConnectDataType.BLOOD_GLUCOSE -> GlucoseSampleProvider(device, db.daoSession)
+                 HealthConnectPermissionManager.HealthConnectDataType.BLOOD_PRESSURE -> coordinator.getBloodPressureSampleProvider(device, db.daoSession)
+                 HealthConnectPermissionManager.HealthConnectDataType.WEIGHT -> coordinator.getWeightSampleProvider(device, db.daoSession)
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/AbstractTimeSampleSyncer.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/AbstractTimeSampleSyncer.kt
+index 05169148..61cda6d3 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/AbstractTimeSampleSyncer.kt
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/AbstractTimeSampleSyncer.kt
+@@ -33,6 +33,14 @@ import java.time.ZoneId
+ import java.time.ZoneOffset
+ import kotlin.reflect.KClass
+ 
++internal fun <T : TimeSample> samplesWithinWriteRange(
++    samples: List<T>,
++    sliceStartBoundary: Instant,
++    sliceEndBoundary: Instant
++): List<T> = samples.filter {
++    isWithinSliceWriteRange(Instant.ofEpochMilli(it.timestamp), sliceStartBoundary, sliceEndBoundary)
++}
++
+ /**
+  * A base class for synchronizing generic Gadgetbridge TimeSample samples to Health Connect.
+  * This class provides common logic for fetching samples and converting them to records.
+@@ -102,19 +110,17 @@ internal abstract class AbstractTimeSampleSyncer<TSample : TimeSample, TRecord :
+         var skippedCount = 0
+         var latestSyncedTimestamp: Instant? = null
+ 
+-        val recordsToInsert = samples.filter {
+-            val timestamp = Instant.ofEpochMilli(it.timestamp)
+-            if (timestamp.isBefore(sliceStartBoundary) || timestamp.isAfter(sliceEndBoundary)) {
+-                logger.trace(
+-                    "Skipping sample for at {} as it's outside the slice {} - {}.",
+-                    timestamp,
+-                    sliceStartBoundary,
+-                    sliceEndBoundary
+-                )
+-                return@filter false
+-            }
+-            return@filter true
+-        }.mapNotNull { sample ->
++        val relevantSamples = samplesWithinWriteRange(samples, sliceStartBoundary, sliceEndBoundary)
++        if (relevantSamples.size != samples.size) {
++            logger.trace(
++                "Skipped {} sample(s) outside the write range ({} - {}].",
++                samples.size - relevantSamples.size,
++                sliceStartBoundary,
++                sliceEndBoundary
++            )
++        }
++
++        val recordsToInsert = relevantSamples.mapNotNull { sample ->
+             val sampleOffset = offset.rules.getOffset(Instant.ofEpochMilli(sample.timestamp))
+             convertSample(
+                 sample,
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/BasalMetabolicRateSyncer.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/BasalMetabolicRateSyncer.kt
+new file mode 100644
+index 00000000..473bfcac
+--- /dev/null
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/BasalMetabolicRateSyncer.kt
+@@ -0,0 +1,69 @@
++/*  Copyright (C) 2026 Gadgetbridge contributors
++
++    This file is part of Gadgetbridge.
++
++    Gadgetbridge is free software: you can redistribute it and/or modify
++    it under the terms of the GNU Affero General Public License as published
++    by the Free Software Foundation, either version 3 of the License, or
++    (at your option) any later version.
++
++    Gadgetbridge is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU Affero General Public License for more details.
++
++    You should have received a copy of the GNU Affero General Public License
++    along with this program.  If not, see <https://www.gnu.org/licenses/>. */
++package nodomain.freeyourgadget.gadgetbridge.util.healthconnect.syncers
++
++import androidx.health.connect.client.records.BasalMetabolicRateRecord
++import androidx.health.connect.client.records.metadata.Metadata
++import androidx.health.connect.client.units.Power
++import nodomain.freeyourgadget.gadgetbridge.devices.TimeSampleProvider
++import nodomain.freeyourgadget.gadgetbridge.entities.DaoSession
++import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice
++import nodomain.freeyourgadget.gadgetbridge.model.MetricSample
++import org.slf4j.Logger
++import org.slf4j.LoggerFactory
++import java.time.Instant
++import java.time.ZoneOffset
++import kotlin.reflect.KClass
++
++/**
++ * Syncs the resting metabolic rate the devices report as [MetricSample.Metric.GENERIC_RESTING_METABOLIC_RATE].
++ * The metrics table holds every metric, so the others are passed over here.
++ */
++internal object BasalMetabolicRateSyncer : AbstractTimeSampleSyncer<MetricSample, BasalMetabolicRateRecord>() {
++    override val logger: Logger = LoggerFactory.getLogger(BasalMetabolicRateSyncer::class.java)
++    override val recordClass: KClass<BasalMetabolicRateRecord> = BasalMetabolicRateRecord::class
++
++    override fun getSampleProvider(
++        gbDevice: GBDevice,
++        daoSession: DaoSession
++    ): TimeSampleProvider<out MetricSample>? {
++        return gbDevice.deviceCoordinator.getMetricsSampleProvider(gbDevice, daoSession)
++    }
++
++    override fun convertSample(
++        sample: MetricSample,
++        offset: ZoneOffset,
++        metadata: Metadata,
++        deviceName: String
++    ): BasalMetabolicRateRecord? {
++        if (sample.metric != MetricSample.Metric.GENERIC_RESTING_METABOLIC_RATE) {
++            return null
++        }
++        val kcalPerDay = sample.metricScore
++        if (kcalPerDay !in 1.0..10000.0 || !kcalPerDay.isFinite()) {
++            logger.skipOutOfRange(deviceName, "BasalMetabolicRate", kcalPerDay, "1..10000 kcal/day")
++            return null
++        }
++
++        return BasalMetabolicRateRecord(
++            time = Instant.ofEpochMilli(sample.timestamp),
++            zoneOffset = offset,
++            basalMetabolicRate = Power.kilocaloriesPerDay(kcalPerDay),
++            metadata = metadata
++        )
++    }
++}
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/HealthConnectSyncer.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/HealthConnectSyncer.kt
+index edb59260..b9e3bba6 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/HealthConnectSyncer.kt
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/HealthConnectSyncer.kt
+@@ -40,6 +40,7 @@ internal fun clientRecordMetadata(
+     val id = clientRecordId(device, type, idKey)
+     return when (base.recordingMethod) {
+         Metadata.RECORDING_METHOD_ACTIVELY_RECORDED -> Metadata.activelyRecorded(device, id, version)
++        Metadata.RECORDING_METHOD_MANUAL_ENTRY -> Metadata.manualEntry(id, version, device)
+         else -> Metadata.autoRecorded(device, id, version)
+     }
+ }
+@@ -51,6 +52,12 @@ internal fun clientRecordId(device: Device, type: String, idKey: Long): String =
+ internal fun distanceClientRecordId(device: Device, endEpochSecond: Long): String =
+     clientRecordId(device, DistanceSyncer.RECORD_TYPE, endEpochSecond)
+ 
++internal fun isWithinSliceWriteRange(
++    timestamp: Instant,
++    sliceStartBoundary: Instant,
++    sliceEndBoundary: Instant
++): Boolean = timestamp.isAfter(sliceStartBoundary) && !timestamp.isAfter(sliceEndBoundary)
++
+ /**
+  * Statistics returned by a syncer after processing a slice.
+  */
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/HeartRateSync.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/HeartRateSync.kt
+index e01d3002..f301bab1 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/HeartRateSync.kt
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/HeartRateSync.kt
+@@ -82,14 +82,11 @@ internal object HeartRateSyncer : ActivitySampleSyncer {
+         val heartRateRecordList = mutableListOf<Record>()
+         val currentHcSamples = mutableListOf<HeartRateRecord.Sample>()
+         var previousSampleTimestamp: Instant? = null
+-        var skippedCount = 0
+ 
+         for (gbSample in validHRSamples) {
+             val currentSampleTimestamp = Instant.ofEpochSecond(gbSample.timestamp.toLong())
+ 
+-            // Use inclusive boundaries [sliceStart, sliceEnd] for the slice
+-            if (currentSampleTimestamp.isBefore(sliceStartBoundary) || currentSampleTimestamp.isAfter(sliceEndBoundary)) {
+-                skippedCount++
++            if (!isWithinSliceWriteRange(currentSampleTimestamp, sliceStartBoundary, sliceEndBoundary)) {
+                 continue
+             }
+ 
+@@ -150,7 +147,7 @@ internal object HeartRateSyncer : ActivitySampleSyncer {
+ 
+         if (heartRateRecordList.isEmpty()) {
+             LOG.info("No valid HeartRateRecord(s) created for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary after processing ${validHRSamples.size} samples.")
+-            return SyncerStatistics(recordsSkipped = skippedCount, recordType = "HeartRate")
++            return SyncerStatistics(recordType = "HeartRate")
+         }
+ 
+         LOG.info("Attempting to insert ${heartRateRecordList.size} HeartRateRecord(s) for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
+@@ -159,6 +156,6 @@ internal object HeartRateSyncer : ActivitySampleSyncer {
+         }
+ 
+         LOG.info("Successfully inserted ${heartRateRecordList.size} HeartRateRecord(s) for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
+-        return SyncerStatistics(recordsSynced = heartRateRecordList.size, recordsSkipped = skippedCount, recordType = "HeartRate", latestRecordTimestamp = previousSampleTimestamp)
++        return SyncerStatistics(recordsSynced = heartRateRecordList.size, recordType = "HeartRate", latestRecordTimestamp = previousSampleTimestamp)
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/RecordedWorkoutSyncer.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/RecordedWorkoutSyncer.kt
+index 738a19c5..d170a64c 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/RecordedWorkoutSyncer.kt
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/RecordedWorkoutSyncer.kt
+@@ -328,7 +328,7 @@ internal object RecordedWorkoutSyncer {
+ 
+         for (workout in workouts) {
+             try {
+-                activitySummaryParser.parseWorkout(workout, true)
++                activitySummaryParser.parseWorkout(workout, true, false)
+                 LOG.debug("Parsed workout summary for device '{}' at {}", deviceName, workout.startTime)
+             } catch (e: Exception) {
+                 LOG.error("Error parsing workout summary for device '{}' at {}", deviceName, workout.startTime, e)
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/SleepSyncer.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/SleepSyncer.kt
+index 6ff1abdf..e1ccb76d 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/SleepSyncer.kt
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/SleepSyncer.kt
+@@ -20,6 +20,7 @@ import android.content.Context
+ import androidx.health.connect.client.HealthConnectClient
+ import androidx.health.connect.client.permission.HealthPermission
+ import androidx.health.connect.client.records.SleepSessionRecord
++import androidx.health.connect.client.records.metadata.Device
+ import androidx.health.connect.client.records.metadata.Metadata
+ import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice
+ import nodomain.freeyourgadget.gadgetbridge.model.ActivityKind
+@@ -31,6 +32,9 @@ import java.time.ZoneId
+ 
+ private val LOG = LoggerFactory.getLogger("SleepSyncer")
+ 
++internal fun sleepSessionClientRecordId(device: Device, start: Instant): String =
++    "gb-sleep-${device.manufacturer ?: "unknown"}-${device.model ?: "unknown"}-${start.epochSecond}"
++
+ // Persisted per-night identity. The SleepSessionProvider can re-segment a night's start earlier across syncs, so
+ // we freeze a clientRecordId on first sight and reuse it for any later time-overlapping detection;
+ // the HC record then grows in place instead of orphaning the night under a new id.
+@@ -84,10 +88,11 @@ internal object SleepSyncer {
+             for (idx in rows.indices) {
+                 if (idx in used) continue
+                 val r = rows[idx]
+-                // Inclusive overlap (d.start <= r.end && d.end >= r.start): the segmenter only
+-                // splits across a >1h wake gap so distinct sessions never touch, and inclusive
+-                // still matches a fragment sitting exactly on the grown session's start edge.
+-                if (!d.start.isAfter(r.endTime) && !d.end.isBefore(r.startTime)) {
++                // Strict overlap (d.start < r.end && d.end > r.start): distinct sessions may share
++                // an edge (the segmenter splits on awake samples with steps, and device records can
++                // abut), so only interior overlap matches. A fragment inside the grown session's
++                // start edge still matches.
++                if (d.start.isBefore(r.endTime) && d.end.isAfter(r.startTime)) {
+                     matchIdx = idx
+                     break
+                 }
+@@ -162,10 +167,7 @@ internal object SleepSyncer {
+             return SleepSyncResult(SyncerStatistics(recordType = "Sleep", recordsSkipped = skippedCount), existingRows)
+         }
+ 
+-        val mintId: (Instant) -> String = { start ->
+-            val startHourEpoch = start.epochSecond / 3600 * 3600
+-            "gb-sleep-${device.manufacturer ?: "unknown"}-${device.model ?: "unknown"}-$startHourEpoch"
+-        }
++        val mintId: (Instant) -> String = { start -> sleepSessionClientRecordId(device, start) }
+ 
+         val plan = planSleepSessions(
+             existingRows = existingRows,
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/TemperatureSyncer.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/TemperatureSyncer.kt
+index 729ca0fd..7e8951d1 100755
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/TemperatureSyncer.kt
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect/syncers/TemperatureSyncer.kt
+@@ -99,19 +99,19 @@ internal object TemperatureSyncer : HealthConnectSyncer {
+                     continue
+                 }
+                 val timestamp = Instant.ofEpochMilli(sample.timestamp)
+-                if (!timestamp.isBefore(sliceStartBoundary) && timestamp.isBefore(sliceEndBoundary)) {
++                if (isWithinSliceWriteRange(timestamp, sliceStartBoundary, sliceEndBoundary)) {
+                     recordsToInsert.add(
+                         BodyTemperatureRecord(
+                             time = timestamp,
+                             zoneOffset = offset.rules.getOffset(timestamp),
+                             temperature = Temperature.celsius(sampleTemp),
+                             measurementLocation = sample.temperatureLocation,
+-                            metadata = metadata
++                            metadata = Metadata.activelyRecorded(metadata.device!!)
+                         )
+                     )
+                 } else {
+                     LOG.trace(
+-                        "Skipping Body Temperature sample for device '{}' at {} (value: {}°C) as it's outside slice {} - {}.",
++                        "Skipping Body Temperature sample for device '{}' at {} (value: {}°C) as it's outside the write range ({} - {}].",
+                         deviceName,
+                         timestamp,
+                         sample.temperature,
+@@ -140,40 +140,14 @@ internal object TemperatureSyncer : HealthConnectSyncer {
+                 val ts = Instant.ofEpochMilli(it.timestamp)
+                 val tempC = it.temperature.toDouble()
+                 (tempC in MIN_PLAUSIBLE_SKIN_TEMP_C..MAX_PLAUSIBLE_SKIN_TEMP_C) &&
+-                        (!ts.isBefore(sliceStartBoundary) && ts.isBefore(sliceEndBoundary))
++                        isWithinSliceWriteRange(ts, sliceStartBoundary, sliceEndBoundary)
+             }.sortedBy { it.timestamp }
+ 
+             if (validSkinSamplesInSlice.isNotEmpty()) {
+                 val recordStartTime = Instant.ofEpochMilli(validSkinSamplesInSlice.first().timestamp)
+                 val recordEndTime = Instant.ofEpochMilli(validSkinSamplesInSlice.last().timestamp).plusSeconds(1)
+ 
+-                // Calculate deltas as change since last measurement, not from baseline
+-                val deltas = mutableListOf<SkinTemperatureRecord.Delta>()
+-                var previousTempC: Double? = null
+-
+-                for (sample in validSkinSamplesInSlice) {
+-                    val currentTempC = sample.temperature.toDouble()
+-                    val deltaValue = if (previousTempC != null) {
+-                        currentTempC - previousTempC
+-                    } else {
+-                        // First measurement: delta from baseline
+-                        currentTempC - baselineForCurrentRecord
+-                    }
+-
+-                    if (deltaValue !in -30.0..30.0 || !deltaValue.isFinite()) {
+-                        LOG.skipOutOfRange(deviceName, "SkinTemperatureDelta", deltaValue, "-30..30 °C")
+-                        previousTempC = currentTempC
+-                        continue
+-                    }
+-
+-                    deltas.add(
+-                        SkinTemperatureRecord.Delta(
+-                            time = Instant.ofEpochMilli(sample.timestamp),
+-                            delta = TemperatureDelta.celsius(deltaValue)
+-                        )
+-                    )
+-                    previousTempC = currentTempC
+-                }
++                val deltas = skinDeltas(validSkinSamplesInSlice, baselineForCurrentRecord, deviceName)
+ 
+                 if (deltas.isNotEmpty()) {
+                     recordsToInsert.add(
+@@ -218,7 +192,7 @@ internal object TemperatureSyncer : HealthConnectSyncer {
+         val latest = insertedRecords.mapNotNull {
+             when (it) {
+                 is BodyTemperatureRecord -> it.time
+-                is SkinTemperatureRecord -> it.endTime
++                is SkinTemperatureRecord -> it.deltas.lastOrNull()?.time
+                 else -> null
+             }
+         }.maxOrNull()
+@@ -230,6 +204,32 @@ internal object TemperatureSyncer : HealthConnectSyncer {
+         )
+     }
+ 
++    /**
++     * Health Connect stores each skin temperature as its difference from the record's baseline,
++     * so readers get the temperature back as baseline + delta.
++     */
++    internal fun skinDeltas(
++        samples: List<TemperatureSample>,
++        baselineC: Double,
++        deviceName: String
++    ): List<SkinTemperatureRecord.Delta> {
++        val deltas = mutableListOf<SkinTemperatureRecord.Delta>()
++        for (sample in samples) {
++            val deltaValue = sample.temperature.toDouble() - baselineC
++            if (deltaValue !in -30.0..30.0 || !deltaValue.isFinite()) {
++                LOG.skipOutOfRange(deviceName, "SkinTemperatureDelta", deltaValue, "-30..30 °C")
++                continue
++            }
++            deltas.add(
++                SkinTemperatureRecord.Delta(
++                    time = Instant.ofEpochMilli(sample.timestamp),
++                    delta = TemperatureDelta.celsius(deltaValue)
++                )
++            )
++        }
++        return deltas
++    }
++
+     // Helper class to manage dynamic baseline calculation per device
+     private class SkinBaselineHelper(private val deviceAddress: String) {
+         // Stores averages for up to the last 3 relevant days. Key is the start of the day (Instant).
