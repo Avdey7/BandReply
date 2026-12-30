@@ -24,12 +24,12 @@ const w0=(sw('дела'),pg.words.at(-1)),n=pg.alts.length;tap(100,60);if(n>1&&p
 // прокрутка строки
 const end=pg.runX;ok(pg.moreL,'‹');pg.onStart(ev(60,60));pg.drag.at-=400;pg.onMove(ev(120,60));ok(pg.runX,end+60);pg.onMove(ev(2000,60));ok(pg.runX,0);ok(pg.moreL,'');ok(pg.moreR,'›');pg.onEnd({});ok(globalThis.back,undefined)
 // черновик и выход
-const full=pg.words.join(' ');mv(40,60,130,62);ok(globalThis.back,1);pg.lastKb=0;pg.onSwipe({direction:'right'});pg.onBackPress();ok(globalThis.back,1)
+const full=pg.words.join(' ');for(const w of[[40,60,130,62],[30,60,200,60],[10,50,190,70]])mv(...w);ok(globalThis.back,undefined);mv(40,430,130,432);ok(globalThis.back,1);pg.lastKb=0;pg.onSwipe({direction:'right'});pg.onBackPress();ok(globalThis.back,1)
 pg=open();ok(pg.words.join(' '),full);b('send');pg=open();ok(pg.words.length,0)
 for(const [x,y,X,Y] of [[40,430,120,435],[50,478,140,470],[60,14,150,16]]){globalThis.back=0;mv(x,y,X,Y);ok(globalThis.back,1);pg=open()}
-// от левого края по буквам, быстрый взмах по длинной строке; обычные слова не закрывают
+// от левого края по буквам, строка текста не закрывает никогда; обычные слова не закрывают
 for(const l of['ru','en'])for(const y of[110,200,300,380]){pg=open();if(pg.lang!==l)pg.press('lang');globalThis.back=0;mv(6,y,170,y+12);ok(globalThis.back,l==='en'&&y===200?0:1)}
-pg=open();if(pg.lang!=='ru')pg.press('lang');for(const w of['почему','смогу','писать','точно'])sw(w);globalThis.back=0;mv(50,60,150,64);ok(globalThis.back,1);const keep=JSON.parse(S.draft);ok(keep.words.length,4)
+pg=open();if(pg.lang!=='ru')pg.press('lang');for(const w of['почему','смогу','писать','точно'])sw(w);globalThis.back=0;mv(50,60,150,64);ok(globalThis.back,0);mv(40,430,150,434);ok(globalThis.back,1);const keep=JSON.parse(S.draft);ok(keep.words.length,4)
 const V0=JSON.parse(fs.readFileSync('/tmp/vocab.json','utf8'));for(const l of['ru','en']){pg=open();if(pg.lang!==l)pg.press('lang');globalThis.back=0;for(const w of V0[l])if(!/ъ/.test(w)&&new Set(w).size>1){pg.words=[];sw(w);if(globalThis.back)throw Error('закрылось на слове '+w)}}
 S.draft='';pg=open();if(pg.lang!=='ru')pg.press('lang')
 // новое слово: один раз по буквам, дальше свайпом, в том числе после перезапуска
@@ -80,7 +80,7 @@ const again=()=>{pg.cleared={};L.on({t:'list',on:true,items:six});ok(pg.cards.le
 L.dropped=[];mv(150,250,60,255);ok(pg.out,'b');pg.onSwipe({direction:'left'});ok(pg.view,'list');await wait(260);ok(pg.cards.length,4);ok(pg.cards.some(c=>c.id==='b'),false);ok(L.dropped.join(),'b')
 L.on({t:'list',on:true,items:six});ok(pg.cards.length,4);ok(L.dropped.join(),'b,b') // телефон не услышал: напомнили
 mv(100,250,100,120);ok(pg.cards.length,4);pg.acted=0;pg.cardDown(0);pg.onSwipe({direction:'left'});await wait(260);ok(pg.cards.length,3);pg.acted=0;pg.down=null;pg.onSwipe({direction:'left'});await wait(260);ok(pg.cards.length,3)
-pg.cardDown(0);pg.onSwipe({direction:'right'});ok(back,1);back=0;ok(pg.cards.length,3) // вправо выходит и ничего не убирает
+pg.cardDown(0);pg.onSwipe({direction:'right'});ok(pg.onBackPress(),false);ok(back,0);await wait(600);ok(back,1);back=0;ok(pg.cards.length,3) // вправо выходит и ничего не убирает
 pg=list();again()
 // черновик виден только своему собеседнику, в том числе после перезапуска
 tap(100,100);tap(100,200);ok(pg.words.length,0);sw('привет');mv(170,478,40,478);ok(pg.words.length,0);sw('привет');mv(40,430,150,435);ok(pg.view,'list');ok(back,0)
@@ -92,7 +92,8 @@ tap(100,100);tap(100,200);pg.words=[];sw('дома');b('send');o=L.out.at(-1);mv
 tap(100,100);tap(100,200);sw('дома');b('send');o=L.out.at(-1);pg.keep();pg.saveDraft();pg=list();L.on({t:'list',on:true,items:six});tap(100,100);tap(100,200);ok(pg.text(),'Дома');b('send');ok(L.out.at(-1).n,o.n);L.on({t:'ok',n:o.n});tap(100,300);ok(pg.view,'list');again()
 // новое сообщение под пальцем не подменяет выбранное; при ответе экран не прыгает
 pg.acted=0;pg.cardDown(0);pg.onStart(ev(100,100));L.on({t:'new',item:it('z','Новый','!')});ok(pg.items[0].id,'a');pg.onEnd({});pg.cardTap(0);ok(pg.head,'Мама');ok(pg.items[0].id,'z');tap(100,200);L.on({t:'list',on:true,items:six});ok(pg.view,'kb');mv(40,430,150,435);ok(pg.cards[0].who,'Мама')
-pg.lastKb=0;mv(20,200,150,205);ok(back,1)
+pg.lastKb=0;pg.acted=0;ok(pg.onBackPress(),false);pg.onHide();await wait(600);ok(back,0);pg.onShow() // браслет закрыл сам: своего выхода уже нет
+mv(20,200,150,205);await wait(600);ok(back,1);ok(pg.bye,'bye')
 // нет связи, пустой список, нет доступа
 pg=list();L.on({t:'none'});ok(pg.hint,'No connection to phone');L.out.length=0;tap(100,350);ok(L.out[0],'hi');ok(pg.hintBtn,'');L.on({t:'list',on:false,items:[]});if(!/access/.test(pg.hint))throw Error(pg.hint);L.on({t:'list',on:true,items:[]});ok(pg.hint,'No new messages');L.on({t:'list',items:[{},null,{id:'q'}]});ok(pg.cards.length,0)
 // из уведомления: кнопка ведёт сразу к клавиатуре и один раз, самооткрытие не мешает писать
@@ -100,7 +101,7 @@ pg=list();L.on({t:'list',on:true,items:six,open:'b',write:true});ok(pg.view,'kb'
 L.on({t:'list',on:true,items:six,open:'a',write:false});ok(pg.view,'read');ok(pg.head,'Мама');tap(100,200);sw('дома');L.on({t:'list',on:true,items:six,open:'c',write:false});ok(pg.name,'Мама');ok(pg.text(),'Дома')
 L.on({t:'list',on:true,items:six,open:'d',write:true});ok(pg.name,'D');ok(pg.words.length,0);mv(40,430,150,435);tap(100,100);tap(100,200);ok(pg.text(),'Дома');L.on({t:'list',on:true,items:six,open:'нет',write:true});ok(pg.view,'kb')
 // ответил из уведомления: приложение закрывается само
-S.draft='';globalThis.back=0;pg=list();L.on({t:'list',on:true,items:six,open:'a',write:true});ok(pg.view,'kb');sw('дома');b('send');L.on({t:'ok',n:L.out.at(-1).n});ok(pg.view,'done');await wait(1500);ok(back,1)
+S.draft='';globalThis.back=0;pg=list();L.on({t:'list',on:true,items:six,open:'a',write:true});ok(pg.view,'kb');sw('дома');b('send');L.on({t:'ok',n:L.out.at(-1).n});ok(pg.view,'done');await wait(1700);ok(back,1)
 // язык берётся из сообщения; выключил: остаётся выбранный
 const mix=[it('r','Кирилл','Привет, ты где?'),it('s','Sarah','See you at 7?')];pg=list();L.on({t:'list',on:true,items:mix});tap(100,250);tap(100,200);ok(pg.lang,'en');mv(40,430,150,435);tap(100,100);tap(100,200);ok(pg.lang,'ru');mv(40,430,150,435);pg.opt.auto=false;tap(100,250);tap(100,200);ok(pg.lang,'ru')
 S.draft='';S.set='';S.lang='"ru"'

@@ -1,6 +1,8 @@
 <template>
   <!-- Касания ловит один слой на весь экран: координаты сразу совпадают с пикселями экрана. -->
-  <div class="root" @touchstart="onStart" @touchmove="onMove" @touchend="onEnd" @touchcancel="onCancel" @swipe="onSwipe" @longpress="onLong">
+  <div class="root {{bye}}" @touchstart="onStart" @touchmove="onMove" @touchend="onEnd" @touchcancel="onCancel">
+    <!-- @swipe и @longpress глушат системный выход свайпом. Клавиатуре это и нужно, а в списках выходит сам браслет, со своей анимацией. -->
+    <div class="abs kbd" @swipe="onSwipe" @longpress="onLong">
     <text class="abs top">{{top}}</text>
     <text class="abs name" style="color: {{nameK}};">{{name}}</text>
     <div class="abs line"><text class="abs run" style="left: {{runX}}px; width: {{runW}}px;">{{shown}}</text></div>
@@ -12,12 +14,13 @@
     <div class="abs b b3"><text class="btxt">{{markText}}</text></div>
     <div class="abs b b4"><text class="btxt">←</text></div>
     <div class="abs send"><text class="sendtxt">{{sendText}}</text></div>
+    </div>
     <!-- Всё остальное лежит поверх клавиатуры: она уже готова и открывается сразу. -->
     <div class="abs over" if="{{view !== 'kb'}}">
       <text class="abs head">{{head}}</text>
       <!-- Прокручивает сам браслет: через touchmove и top выходило рывками. -->
       <list class="abs ls" bounces="true" if="{{view === 'list' && cards.length > 0}}">
-        <list-item class="li" type="card" for="{{cards}}" ontouchstart="cardDown($idx)" onclick="cardTap($idx)">
+        <list-item class="li" type="card" for="{{cards}}" ontouchstart="cardDown($idx)" onclick="cardTap($idx)" onswipe="onSwipe()">
           <div class="abs card {{$item.id === out ? 'out' : ''}}">
             <text class="abs cwho">{{$item.who}}</text>
             <text class="abs cwhen" style="color: {{$item.k}};">{{$item.when}}</text>
@@ -91,7 +94,7 @@ const place = (list, size, w, vowel) => list.map(k => ({
 const AREAS = [['lang', 8, 403, 49, 51], ['mode', 57, 403, 49, 51], ['mark', 106, 403, 49, 51], ['del', 155, 403, 49, 51], ['send', 40, 455, 132, 50]]
 
 export default {
-  private: { view: 'list', head: 'Chats', cards: [], rows: [], out: '', hint: 'Connecting to phone…', hintBtn: '', full: '', fullH: 40, nameK: SOFT, sendText: 'Done', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
+  private: { view: 'list', head: 'Chats', cards: [], rows: [], out: '', bye: '', hint: 'Connecting to phone…', hintBtn: '', full: '', fullH: 40, nameK: SOFT, sendText: 'Done', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
 
   onInit() {
     this.words = []
@@ -121,6 +124,8 @@ export default {
     this.touch = null
     this.wait = []
     this.jumped = ''
+    this.closing = false
+    this.hidden = false
     this.down = null // карточка, на которой начался жест
     this.acted = 0 // когда сработал последний взмах: система может сообщить о нём дважды
     this.cleared = {} // убранные: номер сообщения и его время, более новое от того же человека покажется
@@ -349,7 +354,7 @@ export default {
   },
   // На шаг назад: из ответа и чтения к списку, из списка наружу.
   back() {
-    if (this.view === 'list') { this.leave(); return }
+    if (this.view === 'list') { this.close(); return }
     if (this.view === 'done' && this.quick) { this.leave(); return }
     if (this.view === 'kb') {
       this.stopHold()
@@ -449,8 +454,9 @@ export default {
     this.stopHold()
     this.top = ''
     this.keep()
-    this.save('draft', this.kept || '', () => this.quit())
-    setTimeout(() => this.quit(), 300)
+    this.save('draft', this.kept || '')
+    this.bye = 'bye' // экран уезжает вправо, вслед за пальцем
+    setTimeout(() => this.quit(), 190)
   },
   quit() {
     if (this.closed) return
@@ -467,7 +473,21 @@ export default {
   },
   busy() { return !!(this.path || this.drag) || Date.now() - this.lastKb < 600 },
   // Системный жест «назад»: на буквах гасим, в остальных местах выходим сами.
+  // Из списка выпускает сам браслет: страница едет за пальцем, как в его приложениях.
+  // Если прошивка этого не сделала, через мгновение уезжаем сами.
+  close() {
+    if (this.closing || this.gone) return
+    this.closing = true
+    setTimeout(() => { this.closing = false; if (!this.dead && !this.hidden) this.leave() }, 350)
+  },
+  onHide() { this.hidden = true },
+  onShow() { this.hidden = false },
   onBackPress() {
+    if (this.view === 'list') {
+      if (!this.closing && Date.now() - this.acted < 600) return true // это тот же взмах, что привёл к списку
+      this.close()
+      return false
+    }
     if (this.view !== 'kb') { if (!this.touch && Date.now() - this.lastKb > 600) this.flick('right') }
     else if (!this.busy()) this.exit()
     return true
@@ -481,7 +501,7 @@ export default {
   saveDraft() { this.keep(); this.save('draft', this.kept || '') },
   // Свайп вправо с клавиатуры: на шаг назад.
   exit() {
-    this.lastKb = Date.now(); this.from = null; this.back()
+    this.lastKb = this.acted = Date.now(); this.from = null; this.back()
   },
 
   // ---------------- Касания ----------------
@@ -514,7 +534,7 @@ export default {
   },
 
   onStart(e) {
-    this.hold(e)
+    if (this.view === 'kb') this.hold(e)
     this.stopHold()
     const p = this.point(e)
     if (!p) return
@@ -574,7 +594,7 @@ export default {
   },
 
   onMove(e) {
-    this.hold(e)
+    if (this.view === 'kb') this.hold(e)
     const p = this.point(e)
     if (!p) return
     this.last = p
@@ -609,9 +629,7 @@ export default {
       const d = this.drag
       this.drag = null
       this.lastKb = Date.now()
-      if (!d.moved) this.swap()
-      // Выход: строка уже стояла на начале или это быстрый взмах вправо, а не прокрутка.
-      else if (this.side(d, this.last) > 0 && (d.from >= 0 || Date.now() - d.at < 280)) this.exit()
+      if (!d.moved) this.swap() // строка только прокручивается: выхода на ней нет, иначе легко вылететь, перечитывая текст
       return
     }
     if (this.path) { this.finishPath(); return }
@@ -802,6 +820,9 @@ export default {
 <style>
 .root { width: 212px; height: 520px; background-color: #000000; }
 .abs { position: absolute; }
+.kbd { left: 0px; top: 0px; width: 212px; height: 520px; }
+.bye { animation-name: bye; animation-duration: 170ms; animation-timing-function: ease-in; animation-fill-mode: forwards; }
+@keyframes bye { from { transform: translateX(0px); } to { transform: translateX(212px); } }
 .top { left: 66px; top: 2px; width: 80px; height: 36px; font-size: 27px; color: #ffffff; text-align: center; }
 .name { left: 53px; top: 9px; width: 106px; height: 28px; font-size: 19px; text-align: center; lines: 1; text-overflow: ellipsis; }
 .over { left: 0px; top: 0px; width: 212px; height: 520px; background-color: #000000; }
