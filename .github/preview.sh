@@ -3,6 +3,7 @@ shot() { sleep 3; adb exec-out screencap -p > shots/$1.png; }
 band() { adb shell am broadcast -a nodomain.freeyourgadget.gadgetbridge.action.WATCH_APP_MESSAGE -n $P/.FromBand --es appId $P --es device AA:BB:CC:DD:EE:FF --es payload "'$1'" > /dev/null; sleep 4; }
 said() { adb logcat -d -s FAKEBRIDGE:I | grep FAKEBRIDGE: | sed 's/.*FAKEBRIDGE: //'; }
 adb install -r phone/app/build/outputs/apk/release/app-release.apk
+adb shell settings put global hide_error_dialogs 1; adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
 adb logcat -c
 adb shell am start -W -n $P/.MainActivity; shot 1-start
 adb shell cmd notification allow_listener $P/$P.Inbox

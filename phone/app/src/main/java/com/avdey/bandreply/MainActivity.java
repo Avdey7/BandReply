@@ -212,6 +212,7 @@ public final class MainActivity extends Activity {
         w.setSwitchPadding(dp(16));
         // Like on the band: a white track means on.
         int[][] states = {{android.R.attr.state_checked}, {}};
+        w.setSplitTrack(false);   // otherwise the track is cut out around the knob
         w.setTrackDrawable(track());
         w.setThumbDrawable(thumb());
         w.setTrackTintList(new ColorStateList(states, new int[] {getColor(R.color.ink), getColor(R.color.button)}));
