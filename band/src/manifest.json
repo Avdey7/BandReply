@@ -1,8 +1,8 @@
 {
   "package": "com.avdey.bandreply",
-  "name": "Ответ",
-  "versionName": "0.11.2",
-  "versionCode": 15,
+  "name": "Reply",
+  "versionName": "0.12.0",
+  "versionCode": 16,
   "minPlatformVersion": 1200,
   "minAPILevel": 1,
   "icon": "/common/logo.png",

@@ -39,7 +39,7 @@ public final class FromBand extends BroadcastReceiver {
                 case "send": {
                     String id = m.optString("id"), n = m.optString("n"), text = m.optString("text").trim();
                     String why = text.isEmpty() || text.length() > LONGEST || n.isEmpty() ? "text" : Inbox.reply(c, id, n, text);
-                    Bridge.note(c, why == null ? "Ответ отправлен" : "Ответ не ушёл: " + ("text".equals(why) ? "пустой или слишком длинный текст" : "этого сообщения уже нет на телефоне"));
+                    Bridge.note(c, why == null ? "Reply sent" : "Reply not sent: " + ("text".equals(why) ? "the text is empty or too long" : "that message is no longer on the phone"));
                     JSONObject back = new JSONObject().put("t", why == null ? "ok" : "no").put("n", n);
                     if (why != null) back.put("why", why);
                     Bridge.send(c, back);
@@ -48,7 +48,7 @@ public final class FromBand extends BroadcastReceiver {
                 default:
             }
         } catch (JSONException e) {
-            Bridge.note(c, "Непонятное сообщение с браслета");
+            Bridge.note(c, "Unreadable message from the band");
         }
     }
 
@@ -69,7 +69,7 @@ public final class FromBand extends BroadcastReceiver {
     private static void list(Context c) {
         try {
             JSONObject l = Inbox.list();
-            Bridge.note(c, "Браслет на связи, сообщений: " + l.getJSONArray("items").length());
+            Bridge.note(c, "Band connected, messages: " + l.getJSONArray("items").length());
             Bridge.send(c, l);
         } catch (JSONException e) { /* cannot happen with these types */ }
     }

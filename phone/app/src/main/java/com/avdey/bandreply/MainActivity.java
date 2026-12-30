@@ -27,7 +27,7 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
-/** Two tabs. "Главная" shows the state and only the next step to do, "Настройки" holds the switches in groups. */
+/** Two tabs. "Home" shows the state and only the next step to do, "Settings" holds the switches in groups. */
 public final class MainActivity extends Activity {
     private LinearLayout page;
     private ScrollView scroll;
@@ -52,8 +52,8 @@ public final class MainActivity extends Activity {
         scroll.addView(page);
         LinearLayout tabs = new LinearLayout(this), root = column();
         tabs.setBackgroundColor(getColor(R.color.card));
-        home = tab(tabs, "Главная", R.drawable.ic_home, false);
-        tune = tab(tabs, "Настройки", R.drawable.ic_tune, true);
+        home = tab(tabs, "Home", R.drawable.ic_home, false);
+        tune = tab(tabs, "Settings", R.drawable.ic_tune, true);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
         root.setBackgroundColor(getColor(R.color.paper));
@@ -104,13 +104,13 @@ public final class MainActivity extends Activity {
         shown = state;
         page.removeAllViews();
         drawHome(new Step[] {
-            new Step(access, "Доступ к уведомлениям", "Чтобы видеть новые сообщения и нажимать в них «Ответить». Если переключатель серый, открой настройки приложения, меню ⋮ вверху, «Разрешить ограниченные настройки».",
-                "Дать доступ", () -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, new ComponentName(this, Inbox.class).flattenToString())), "Настройки приложения", this::details),
-            new Step(free, "Работа в фоне", "Выбери для батареи «Без ограничений», иначе телефон усыпит приложение и ответы не дойдут.", "Открыть настройки", this::details, null, null),
-            new Step(bridge, "Gadgetbridge", "Он связывает телефон с браслетом. Нужна сборка из репозитория BandReply.", null, null, null, null),
-            new Step(seen > 0, "Браслет", "В Gadgetbridge включи у браслета «Allow 3rd party apps to interact with watch apps», потом открой «Ответ» на браслете.",
-                bridge ? "Открыть Gadgetbridge" : null, this::openBridge, null, null)
+            new Step(access, "Notification access", "Lets the app see new messages and press Reply in them. If the switch is gray: App settings, the ⋮ menu at the top, Allow restricted settings.",
+                "Allow access", () -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, new ComponentName(this, Inbox.class).flattenToString())), "App settings", this::details),
+            new Step(free, "Background work", "Set Battery to Unrestricted, or the phone may put the app to sleep and replies will not go out.", "Open settings", this::details, null, null),
+            new Step(bridge, "Gadgetbridge", "It connects the phone to the band. You need the build from the BandReply repository.", null, null, null, null),
+            new Step(seen > 0, "Band", "In Gadgetbridge open the band's settings, Developer settings, Intent API, and turn on “Allow 3rd party apps to interact with watch apps”. Then open Reply on the band.",
+                bridge ? "Open Gadgetbridge" : null, this::openBridge, null, null)
         }, seen, log);
     }
 
@@ -121,45 +121,45 @@ public final class MainActivity extends Activity {
         for (Step s : steps) if (!s.ok) { left++; if (next == null) next = s; }
         LinearLayout card = card(0);
         if (next == null) {
-            text(card, "Всё готово", 24, true, R.color.ink, 0);
-            text(card, "Браслет был на связи " + ago(seen) + ".", 16, false, R.color.soft, 4);
-            button(card, "Открыть «Ответ» на браслете", true, () -> {
+            text(card, "All set", 24, true, R.color.ink, 0);
+            text(card, "The band was last connected " + ago(seen) + ".", 16, false, R.color.soft, 4);
+            button(card, "Open Reply on the band", true, () -> {
                 Bridge.launch(this);
-                Bridge.note(this, "Проверка: прошу браслет открыть «Ответ»");
+                Bridge.note(this, "Test: asked the band to open Reply");
                 draw();
             });
         } else {
             // One thing to do at a time, the rest is only a list.
-            text(card, left == 1 ? "Остался один шаг" : "Осталось шагов: " + left, 15, true, R.color.done, 0);
+            text(card, left == 1 ? "One step left" : left + " steps left", 15, true, R.color.done, 0);
             text(card, next.title, 24, true, R.color.ink, 4);
             text(card, next.why, 16, false, R.color.soft, 6);
             if (next.go != null) button(card, next.go, true, next.act);
             if (next.more != null) button(card, next.more, false, next.act2);
-            LinearLayout list = group("Настройка");
+            LinearLayout list = group("Setup");
             for (Step s : steps) text(list, (s.ok ? "✓   " : "○   ") + s.title, 16, s == next, s.ok ? R.color.done : s == next ? R.color.ink : R.color.soft, s == steps[0] ? 0 : 12);
         }
         if (!log.isEmpty()) {
             String[] lines = log.split("\n");
-            LinearLayout last = group("Последние события");
+            LinearLayout last = group("Recent activity");
             for (int i = 0; i < Math.min(4, lines.length); i++) text(last, lines[i], 15, false, R.color.soft, i == 0 ? 0 : 8);
         }
     }
 
     private void drawSettings() {
-        title("Настройки");
-        toggle(group("Какие сообщения"), "all", "Мессенджеры", "Кроме СМС показывать на браслете WhatsApp, Telegram и другие чаты, где есть кнопка «Ответить»");
-        toggle(group("На браслете"), "auto", "Открывать сразу", "Новое сообщение само появляется на экране браслета");
-        LinearLayout safe = group("Защита");
-        text(safe, "Коды входа не уходят на браслет", 17, false, R.color.ink, 0);
-        text(safe, "Сообщения с одноразовыми кодами остаются только на телефоне. Это включено всегда.", 14, false, R.color.soft, 4);
-        LinearLayout phone = group("Телефон");
-        button(phone, "Доступ к уведомлениям", false, () -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
-        button(phone, "Батарея и разрешения", false, this::details);
+        title("Settings");
+        toggle(group("Messages"), "all", "Messengers", "Besides texts, show WhatsApp, Telegram and other chats that have a Reply button");
+        toggle(group("On the band"), "auto", "Open right away", "A new message opens on the band by itself");
+        LinearLayout safe = group("Protection");
+        text(safe, "Sign-in codes stay off the band", 17, false, R.color.ink, 0);
+        text(safe, "Messages with one-time codes stay on the phone. This is always on.", 14, false, R.color.soft, 4);
+        LinearLayout phone = group("Phone");
+        button(phone, "Notification access", false, () -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        button(phone, "Battery and permissions", false, this::details);
     }
 
     private static String ago(long at) {
         long m = (System.currentTimeMillis() - at) / 60000;
-        return m < 1 ? "только что" : m < 60 ? m + " мин назад" : m < 1440 ? m / 60 + " ч назад" : m / 1440 + " дн назад";
+        return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? m / 60 + " h ago" : m / 1440 + " d ago";
     }
 
     // ---- pieces ----

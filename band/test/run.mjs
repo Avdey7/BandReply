@@ -48,42 +48,42 @@ if(Object.keys(pg.own.ru).length>80)throw Error('много слов')
 // ---- ответ на сообщение ----
 {
 const it=(id,who,text)=>({id,who,text,at:1}),long='Привет! '.repeat(30).trim(),six=[it('a','Мама','Ты где?'),it('b','Иван Петров',long),it('c','C','3'),it('d','D','4'),it('e','E','5')]
-S.draft='';S.lang='"ru"';globalThis.back=0;pg=list();ok(pg.view,'list');L.on({t:'list',on:true,items:six});ok(pg.cards.length,5);ok(pg.head,'Чаты')
+S.draft='';S.lang='"ru"';globalThis.back=0;pg=list();ok(pg.view,'list');L.on({t:'list',on:true,items:six});ok(pg.cards.length,5);ok(pg.head,'Chats')
 // список прокручивается до конца и не дальше; прокрутка ничего не открывает
 mv(100,400,100,100);ok(pg.view,'list');ok(pg.rollY,366-(5*122-8));tap(100,430);ok(pg.head,'E');mv(20,200,150,205);ok(pg.rollY,0);mv(100,100,100,300);ok(pg.rollY,0);ok(pg.view,'list')
 // промежуток между карточками ничего не открывает
 tap(100,192);ok(pg.view,'list')
 // вкладка опций: каждый переключатель работает сразу и переживает перезапуск
-tap(150,480);ok(pg.view,'set');ok(pg.head,'Опции');ok(pg.cards.length,0);ok(pg.rows.length,5);ok(pg.rows[3].note,'На связи')
-let buzz=0;const vb=pg.buzz;pg.buzz=function(m){if(this.opt.vibro)buzz++};tap(100,100);ok(pg.opt.vibro,false);ok(pg.rows[0].note,'Выключено');ok(buzz,0);tap(100,100);ok(pg.opt.vibro,true);ok(buzz,1);pg.buzz=vb
+tap(150,480);ok(pg.view,'set');ok(pg.head,'Settings');ok(pg.cards.length,0);ok(pg.rows.length,5);ok(pg.rows[3].note,'Connected')
+let buzz=0;const vb=pg.buzz;pg.buzz=function(m){if(this.opt.vibro)buzz++};tap(100,100);ok(pg.opt.vibro,false);ok(pg.rows[0].note,'Off');ok(buzz,0);tap(100,100);ok(pg.opt.vibro,true);ok(buzz,1);pg.buzz=vb
 ok(pg.keys.some(k=>k.k==='#ffc94d'),true);tap(100,190);ok(pg.keys.some(k=>k.k==='#ffc94d'),false);{const z=list();ok(z.opt.vowel,false);ok(z.keys.some(k=>k.k==='#ffc94d'),false)}L.on;tap(100,190);ok(pg.opt.vowel,true)
-mv(100,400,100,200);ok(pg.view,'set');if(pg.rollY>=0)throw Error('опции не прокрутились');tap(100,410);ok(pg.view,'kb');ok(pg.to,null);ok(pg.sendText,'Готово');mv(40,430,150,435);ok(pg.view,'set')
+mv(100,400,100,200);ok(pg.view,'set');if(pg.rollY>=0)throw Error('опции не прокрутились');tap(100,410);ok(pg.view,'kb');ok(pg.to,null);ok(pg.sendText,'Done');mv(40,430,150,435);ok(pg.view,'set')
 mv(20,200,150,205);ok(pg.view,'list');ok(back,0);tap(150,480);tap(50,480);ok(pg.view,'list')
 {pg=list();L.on({t:'list',on:true,items:six})}
 // длинный текст листается и не уходит за края; касание открывает ответ, назад к списку, потом наружу
 tap(100,250);ok(pg.view,'read');ok(pg.head,'Иван Петров');mv(100,400,100,150);if(pg.fullY>=0||pg.fullY<366-pg.fullH)throw Error('прокрутка '+pg.fullY);ok(pg.view,'read')
-mv(20,200,150,205);ok(pg.view,'list');ok(back,0);tap(100,100);ok(pg.head,'Мама');tap(100,200);ok(pg.view,'kb');ok(pg.name,'Мама');ok(pg.sendText,'Отправить')
+mv(20,200,150,205);ok(pg.view,'list');ok(back,0);tap(100,100);ok(pg.head,'Мама');tap(100,200);ok(pg.view,'kb');ok(pg.name,'Мама');ok(pg.sendText,'Send')
 b('send');ok(L.out.length,0) // пустое не отправляется
-sw('буду');sw('дома');const mum=pg.text();b('send');let o=L.out.at(-1);ok(o.id,'a');ok(o.text,'Буду дома');ok(pg.name,'Отправка…')
+sw('буду');sw('дома');const mum=pg.text();b('send');let o=L.out.at(-1);ok(o.id,'a');ok(o.text,'Буду дома');ok(pg.name,'Sending…')
 // пока ответ в пути, ничего не меняется и второй раз не уходит
 sw('да');b('del');b('send');ok(L.out.length,1);ok(pg.text(),mum)
-L.on({t:'late',n:o.n});ok(pg.name,'Нет ответа');b('send');ok(L.out.length,2);ok(L.out[1].n,o.n) // повтор под тем же номером
+L.on({t:'late',n:o.n});ok(pg.name,'No answer');b('send');ok(L.out.length,2);ok(L.out[1].n,o.n) // повтор под тем же номером
 L.on({t:'ok',n:'чужой'});ok(pg.finished,false)
-L.on({t:'no',n:o.n,why:'old'});ok(pg.name,'Чат закрыт');ok(pg.nameK,'#ff9d80');sw('да');ok(pg.name,'Мама');b('send');if(L.out[2].n===o.n)throw Error('номер тот же')
+L.on({t:'no',n:o.n,why:'old'});ok(pg.name,'Chat closed');ok(pg.nameK,'#ff9d80');sw('да');ok(pg.name,'Мама');b('send');if(L.out[2].n===o.n)throw Error('номер тот же')
 L.on({t:'ok',n:L.out[2].n});ok(pg.view,'done');ok(pg.full,'Мама');ok(L.out.length,3);await wait(1500);ok(pg.view,'list');ok(JSON.parse(S.draft),'')
 // черновик виден только своему собеседнику, в том числе после перезапуска
 tap(100,100);tap(100,200);ok(pg.words.length,0);sw('привет');mv(170,478,40,478);ok(pg.words.length,0);sw('привет');mv(40,430,150,435);ok(pg.view,'list');ok(back,0)
 tap(100,250);tap(100,200);ok(pg.name,'Иван Петров');ok(pg.words.length,0);mv(40,430,150,435)
 pg=list();L.on({t:'list',on:true,items:six});tap(100,100);tap(100,200);const kept=pg.words.length;mv(40,430,150,435)
 // ушёл к списку, пока ответ в пути: подтверждение стирает черновик
-tap(100,100);tap(100,200);pg.words=[];sw('дома');b('send');o=L.out.at(-1);mv(40,430,150,435);ok(pg.head,'Отправка…');tap(100,250);tap(100,200);ok(pg.view,'read');mv(20,200,150,205);L.on({t:'ok',n:o.n});ok(pg.head,'Отправлено');ok(JSON.parse(S.draft),'')
+tap(100,100);tap(100,200);pg.words=[];sw('дома');b('send');o=L.out.at(-1);mv(40,430,150,435);ok(pg.head,'Sending…');tap(100,250);tap(100,200);ok(pg.view,'read');mv(20,200,150,205);L.on({t:'ok',n:o.n});ok(pg.head,'Sent');ok(JSON.parse(S.draft),'')
 // вышел совсем, не дождавшись: номер ответа сохраняется
 tap(100,100);tap(100,200);sw('дома');b('send');o=L.out.at(-1);pg.keep();pg.saveDraft();pg=list();L.on({t:'list',on:true,items:six});tap(100,100);tap(100,200);ok(pg.text(),'Дома');b('send');ok(L.out.at(-1).n,o.n);L.on({t:'ok',n:o.n});tap(100,300);ok(pg.view,'list')
 // новое сообщение под пальцем не подменяет выбранное; при ответе экран не прыгает
 pg.onStart(ev(100,100));L.on({t:'new',item:it('z','Новый','!')});pg.onEnd({});ok(pg.head,'Мама');ok(pg.items[0].id,'z');tap(100,200);L.on({t:'list',on:true,items:six});ok(pg.view,'kb');mv(40,430,150,435);ok(pg.cards[0].who,'Мама')
 pg.lastKb=0;mv(20,200,150,205);ok(back,1)
 // нет связи, пустой список, нет доступа
-pg=list();L.on({t:'none'});ok(pg.hint,'Нет связи с телефоном');L.out.length=0;tap(100,350);ok(L.out[0],'hi');ok(pg.hintBtn,'');L.on({t:'list',on:false,items:[]});if(!/доступ/.test(pg.hint))throw Error(pg.hint);L.on({t:'list',on:true,items:[]});ok(pg.hint,'Новых сообщений нет');L.on({t:'list',items:[{},null,{id:'q'}]});ok(pg.cards.length,0)
+pg=list();L.on({t:'none'});ok(pg.hint,'No connection to phone');L.out.length=0;tap(100,350);ok(L.out[0],'hi');ok(pg.hintBtn,'');L.on({t:'list',on:false,items:[]});if(!/access/.test(pg.hint))throw Error(pg.hint);L.on({t:'list',on:true,items:[]});ok(pg.hint,'No new messages');L.on({t:'list',items:[{},null,{id:'q'}]});ok(pg.cards.length,0)
 // из уведомления: кнопка ведёт сразу к клавиатуре и один раз, самооткрытие не мешает писать
 pg=list();L.on({t:'list',on:true,items:six,open:'b',write:true});ok(pg.view,'kb');ok(pg.name,'Иван Петров');mv(40,430,150,435);ok(pg.view,'list');L.on({t:'list',on:true,items:six,open:'b',write:true});ok(pg.view,'list')
 L.on({t:'list',on:true,items:six,open:'a',write:false});ok(pg.view,'read');ok(pg.head,'Мама');tap(100,200);sw('дома');L.on({t:'list',on:true,items:six,open:'c',write:false});ok(pg.name,'Мама');ok(pg.text(),'Дома')

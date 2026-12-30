@@ -38,12 +38,12 @@
       <div class="abs tabs" if="{{view === 'list' || view === 'set'}}">
         <image class="abs i1" src="{{view === 'list' ? '/common/chat1.png' : '/common/chat0.png'}}"></image>
         <image class="abs i2" src="{{view === 'set' ? '/common/set1.png' : '/common/set0.png'}}"></image>
-        <text class="abs tl t1" style="color: {{view === 'list' ? '#6fe3d4' : '#b4c0be'}};">Чаты</text>
-        <text class="abs tl t2" style="color: {{view === 'set' ? '#6fe3d4' : '#b4c0be'}};">Опции</text>
+        <text class="abs tl t1" style="color: {{view === 'list' ? '#6fe3d4' : '#b4c0be'}};">Chats</text>
+        <text class="abs tl t2" style="color: {{view === 'set' ? '#6fe3d4' : '#b4c0be'}};">Settings</text>
       </div>
-      <div class="abs main rbtn" if="{{view === 'read'}}"><text class="mtxt">Ответить</text></div>
+      <div class="abs main rbtn" if="{{view === 'read'}}"><text class="mtxt">Reply</text></div>
       <image class="abs ok" if="{{view === 'done'}}" src="/common/done.png"></image>
-      <text class="abs oktext" if="{{view === 'done'}}">Отправлено</text>
+      <text class="abs oktext" if="{{view === 'done'}}">Sent</text>
       <text class="abs okwho" if="{{view === 'done'}}">{{full}}</text>
     </div>
   </div>
@@ -88,7 +88,7 @@ const place = (list, size, w, vowel) => list.map(k => ({
 const AREAS = [['lang', 8, 403, 49, 51], ['mode', 57, 403, 49, 51], ['mark', 106, 403, 49, 51], ['del', 155, 403, 49, 51], ['send', 40, 455, 132, 50]]
 
 export default {
-  private: { view: 'list', head: 'Чаты', cards: [], rows: [], rollY: 0, rollH: 20, hot: -1, hint: 'Связываюсь с телефоном…', hintBtn: '', full: '', fullY: 0, fullH: 40, nameK: SOFT, sendText: 'Готово', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
+  private: { view: 'list', head: 'Chats', cards: [], rows: [], rollY: 0, rollH: 20, hot: -1, hint: 'Connecting to phone…', hintBtn: '', full: '', fullY: 0, fullH: 40, nameK: SOFT, sendText: 'Done', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
 
   onInit() {
     this.words = []
@@ -164,8 +164,8 @@ export default {
     } else if (this.sending && m.n === this.sending.n) {
       link.answered()
       if (m.t === 'ok') this.sent()
-      else if (m.t === 'no') this.notSent(m.why === 'old' || m.why === 'closed' ? 'Чат закрыт' : 'Не ушло', true)
-      else if (m.t === 'late') this.notSent('Нет ответа', false)
+      else if (m.t === 'no') this.notSent(m.why === 'old' || m.why === 'closed' ? 'Chat closed' : 'Not sent', true)
+      else if (m.t === 'late') this.notSent('No answer', false)
     }
   },
   // Пришли из уведомления. Нажал кнопку: сразу клавиатура. Открылось само: чтение, и только если человек ничем не занят.
@@ -188,7 +188,7 @@ export default {
     this.retry = null
     if (this.view !== 'kb') {
       // Человек уже ушёл к списку, ответ дошёл без него.
-      if (this.view === 'list') this.head = 'Отправлено'
+      if (this.view === 'list') this.head = 'Sent'
       this.save('draft', this.kept || '')
       this.buzz('short')
       return
@@ -207,7 +207,7 @@ export default {
   notSent(why, sure) {
     this.retry = sure ? null : this.sending
     this.sending = null
-    if (this.view === 'kb') { this.name = why; this.nameK = BAD; this.sendText = 'Ещё раз' } else if (this.view === 'list') this.head = why
+    if (this.view === 'kb') { this.name = why; this.nameK = BAD; this.sendText = 'Retry' } else if (this.view === 'list') this.head = why
     this.buzz('long')
   },
   send() {
@@ -216,7 +216,7 @@ export default {
     const r = this.retry
     this.sending = r && r.id === this.to.id && r.text === text ? r : { id: this.to.id, text: text, n: Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36) }
     this.saveDraft()
-    this.name = 'Отправка…'
+    this.name = 'Sending…'
     this.nameK = SOFT
     this.sendText = '…'
     link.reply(this.sending.id, this.sending.n, text)
@@ -228,7 +228,7 @@ export default {
     this.rollY = 0
     this.hot = -1
     this.view = name
-    this.head = name === 'set' ? 'Опции' : this.sending ? 'Отправка…' : 'Чаты'
+    this.head = name === 'set' ? 'Settings' : this.sending ? 'Sending…' : 'Chats'
     this.refresh()
   },
   refresh() {
@@ -237,33 +237,33 @@ export default {
   },
   ago(at) {
     const m = Math.floor((Date.now() - at) / 60000)
-    return !(m >= 1) ? 'сейчас' : m < 60 ? m + ' мин' : m < 1440 ? Math.floor(m / 60) + ' ч' : Math.floor(m / 1440) + ' дн'
+    return !(m >= 1) ? 'now' : m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' d'
   },
   showList() {
     this.rows = []
     this.cards = this.items.map((x, i) => {
       const draft = this.kept && this.kept.id === x.id
-      return { i: i, t: i * CARD, who: x.who, text: x.text, when: draft ? 'начато' : this.ago(x.at), k: draft ? MAIN : SOFT }
+      return { i: i, t: i * CARD, who: x.who, text: x.text, when: draft ? 'draft' : this.ago(x.at), k: draft ? MAIN : SOFT }
     })
     this.rollH = Math.max(20, this.items.length * CARD - 8)
     this.roll(this.rollY)
     const empty = !this.items.length
-    this.hint = !empty ? '' : this.linked === false ? 'Нет связи с телефоном' : this.linked === null ? 'Связываюсь с телефоном…'
-      : this.noAccess ? 'Включи в телефоне доступ BandReply к уведомлениям' : 'Новых сообщений нет'
-    this.hintBtn = empty && (this.linked === false || this.noAccess) ? 'Повторить' : ''
+    this.hint = !empty ? '' : this.linked === false ? 'No connection to phone' : this.linked === null ? 'Connecting to phone…'
+      : this.noAccess ? 'Allow notification access for BandReply on your phone' : 'No new messages'
+    this.hintBtn = empty && (this.linked === false || this.noAccess) ? 'Retry' : ''
   },
   showSet() {
     this.cards = []
     this.hint = ''
     this.hintBtn = ''
-    const sw = (name, on) => ({ name: name, note: on ? 'Включено' : 'Выключено', k: on ? MAIN : SOFT, sw: true, bg: on ? MAIN : '#4a5553', x: on ? 25 : 3, kn: on ? '#06201d' : '#ffffff' })
+    const sw = (name, on) => ({ name: name, note: on ? 'On' : 'Off', k: on ? MAIN : SOFT, sw: true, bg: on ? MAIN : '#4a5553', x: on ? 25 : 3, kn: on ? '#06201d' : '#ffffff' })
     const go = (name, note, k) => ({ name: name, note: note, k: k, sw: false, bg: MAIN, x: 3, kn: MAIN })
     this.rows = [
-      sw('Вибрация', this.opt.vibro),
-      sw('Цвет гласных', this.opt.vowel),
-      sw('Автоязык', this.opt.auto),
-      go('Телефон', this.linked ? 'На связи' : this.linked === null ? 'Соединяюсь…' : 'Нет связи. Повторить', this.linked === false ? BAD : this.linked ? MAIN : SOFT),
-      go('Тренировка', 'Никому не уйдёт', SOFT)
+      sw('Vibration', this.opt.vibro),
+      sw('Vowel color', this.opt.vowel),
+      sw('Auto language', this.opt.auto),
+      go('Phone', this.linked ? 'Connected' : this.linked === null ? 'Connecting…' : 'No link. Retry', this.linked === false ? BAD : this.linked ? MAIN : SOFT),
+      go('Practice', 'Goes to nobody', SOFT)
     ].map((x, i) => { x.i = i; x.t = i * ROW; return x })
     this.rollH = this.rows.length * ROW - 8
     this.roll(this.rollY)
@@ -323,7 +323,7 @@ export default {
     this.top = ''
     this.name = item ? item.who : ''
     this.nameK = SOFT
-    this.sendText = item ? 'Отправить' : 'Готово'
+    this.sendText = item ? 'Send' : 'Done'
     this.quick = false
     if (this.num) this.num = false
     if (item && this.opt.auto) {
@@ -447,7 +447,7 @@ export default {
   onSwipe(e) {
     if (e && e.direction === 'right' && this.view === 'kb' && !this.busy() && this.from) this.exit()
   },
-  // Недописанный текст переживает случайный выход. После «Готово» он стирается.
+  // Недописанный текст переживает случайный выход. После «Done» он стирается.
   saveDraft() { this.keep(); this.save('draft', this.kept || '') },
   // Свайп вправо с клавиатуры: на шаг назад.
   exit() {
@@ -624,7 +624,7 @@ export default {
     if (!this.t0) this.t0 = Date.now()
     this.erased = null
     if (this.to) this.top = ''
-    if (this.to && this.name !== this.to.who) { this.name = this.to.who; this.nameK = SOFT; this.sendText = 'Отправить' }
+    if (this.to && this.name !== this.to.who) { this.name = this.to.who; this.nameK = SOFT; this.sendText = 'Send' }
   },
 
   finishPath() {
@@ -707,7 +707,7 @@ export default {
       this.remember()
       this.saveDraft()
       this.draw()
-      this.top = Math.round((Date.now() - this.t0) / 1000) + ' с'
+      this.top = Math.round((Date.now() - this.t0) / 1000) + ' s'
       return
     }
     if (a === 'word') {
