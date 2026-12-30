@@ -29,7 +29,7 @@ index 2a8c9d1..65fa133 100644
  
          if (notificationSpec.getPicturePath() != null) {
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java
-index ce2d7d9..e3feba5 100644
+index ce2d7d9..c3895be 100644
 --- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java
 +++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java
 @@ -141,7 +141,9 @@ public class XiaomiNotificationService extends AbstractXiaomiService implements
@@ -43,10 +43,27 @@ index ce2d7d9..e3feba5 100644
                  return;
              case CMD_CANNED_MESSAGES_GET:
                  handleCannedMessages(cmd.getNotification().getCannedMessages());
-@@ -160,6 +162,37 @@ public class XiaomiNotificationService extends AbstractXiaomiService implements
+@@ -160,6 +162,54 @@ public class XiaomiNotificationService extends AbstractXiaomiService implements
          LOG.warn("Unhandled notification command {}", cmd.getSubtype());
      }
  
++    private static boolean isBandReplyInstalled() {
++        return nodomain.freeyourgadget.gadgetbridge.util.AndroidUtils.isPackageInstalled("com.avdey.bandreply");
++    }
++
++    /** A message that can be answered with typed text. Mail has a reply button too, but it is not a chat. */
++    private static boolean isChat(final NotificationSpec spec) {
++        if (android.app.Notification.CATEGORY_EMAIL.equals(spec.getCategory()) || spec.getAttachedActions() == null) {
++            return false;
++        }
++        for (final NotificationSpec.Action action : spec.getAttachedActions()) {
++            if (action.getType() == NotificationSpec.Action.TYPE_CUSTOM_REPLY || action.getType() == NotificationSpec.Action.TYPE_WEARABLE_REPLY) {
++                return true;
++            }
++        }
++        return false;
++    }
++
 +    /**
 +     * BandReply: the "open on phone" button of a notification opens the reply app on the band instead,
 +     * if the BandReply phone app can answer that notification. Otherwise it opens on the phone as usual.
@@ -54,7 +71,7 @@ index ce2d7d9..e3feba5 100644
 +     * @return false if BandReply was not asked, so the caller has to handle the event
 +     */
 +    private boolean offerToBandReply(final GBDeviceEventNotificationControl event) {
-+        if (!nodomain.freeyourgadget.gadgetbridge.util.AndroidUtils.isPackageInstalled("com.avdey.bandreply")) {
++        if (!isBandReplyInstalled()) {
 +            return false;
 +        }
 +        // Always ask, and say what is wrong on this side: BandReply shows it in its activity list.
@@ -81,3 +98,13 @@ index ce2d7d9..e3feba5 100644
      @Override
      public boolean onSendConfiguration(final String config, final Prefs prefs) {
          switch (config) {
+@@ -209,7 +259,8 @@ public class XiaomiNotificationService extends AbstractXiaomiService implements
+ 
+         if (notificationSpec.getKey() != null) {
+             notification3.setKey(notificationSpec.getKey());
+-            notification3.setOpenOnPhone(true);
++            // BandReply turns this button into "answer", so it belongs only on chats.
++            notification3.setOpenOnPhone(!isBandReplyInstalled() || isChat(notificationSpec));
+         }
+ 
+         final var notification2 = Notification2.newBuilder()

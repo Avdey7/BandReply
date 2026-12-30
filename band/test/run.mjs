@@ -80,7 +80,7 @@ const again=()=>{pg.cleared={};L.on({t:'list',on:true,items:six});ok(pg.cards.le
 L.dropped=[];mv(150,250,60,255);ok(pg.out,'b');pg.onSwipe({direction:'left'});ok(pg.view,'list');await wait(260);ok(pg.cards.length,4);ok(pg.cards.some(c=>c.id==='b'),false);ok(L.dropped.join(),'b')
 L.on({t:'list',on:true,items:six});ok(pg.cards.length,4);ok(L.dropped.join(),'b,b') // телефон не услышал: напомнили
 mv(100,250,100,120);ok(pg.cards.length,4);pg.acted=0;pg.cardDown(0);pg.onSwipe({direction:'left'});await wait(260);ok(pg.cards.length,3);pg.acted=0;pg.down=null;pg.onSwipe({direction:'left'});await wait(260);ok(pg.cards.length,3)
-pg.cardDown(0);pg.onSwipe({direction:'right'});ok(pg.onBackPress(),false);ok(back,0);await wait(600);ok(back,1);back=0;ok(pg.cards.length,3) // вправо выходит и ничего не убирает
+pg.cardDown(0);pg.onSwipe({direction:'right'});ok(pg.onBackPress(),false);ok(back,0);await wait(700);ok(back,1);back=0;S.exit='';ok(pg.cards.length,3) // вправо выходит и ничего не убирает
 pg=list();again()
 // черновик виден только своему собеседнику, в том числе после перезапуска
 tap(100,100);tap(100,200);ok(pg.words.length,0);sw('привет');mv(170,478,40,478);ok(pg.words.length,0);sw('привет');mv(40,430,150,435);ok(pg.view,'list');ok(back,0)

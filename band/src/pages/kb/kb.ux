@@ -482,19 +482,16 @@ export default {
   // Из списка выпускает сам браслет: страница едет за пальцем, как в его приложениях. Тогда приходит onBackPress.
   // Если прошивка этого не делает, запоминаем и в следующий раз закрываемся сразу, без ожидания.
   close(system) {
-    if (this.gone) return
-    if (system) {
-      if (this.closing) clearTimeout(this.closing)
-      this.closing = setTimeout(() => { this.closing = 0; if (!this.dead && !this.hidden) this.leave() }, 600)
-      this.exits('band')
-      return
-    }
-    if (this.closing) return
+    if (this.gone || (this.closing && !system)) return
     if (this.exit1 === 'app') { this.leave(); return }
-    this.closing = setTimeout(() => { this.closing = 0; if (!this.dead && !this.hidden) { this.exits('app'); this.leave() } }, 300)
+    if (this.closing) clearTimeout(this.closing)
+    this.closing = setTimeout(() => {
+      this.closing = 0
+      if (!this.dead && !this.hidden) { this.exits('app'); this.leave() }
+    }, system ? 450 : 300)
   },
   exits(who) { if (this.exit1 !== who) { this.exit1 = who; this.save('exit', who) } },
-  onHide() { this.hidden = true },
+  onHide() { this.hidden = true; if (this.closing) this.exits('band') },
   onShow() { this.hidden = false },
   onBackPress() {
     if (this.view === 'list') {
