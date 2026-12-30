@@ -1,0 +1,23 @@
+name: Gadgetbridge source check
+on:
+  push:
+    branches: [look]
+permissions: { contents: write }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          git clone -q --filter=blob:none https://codeberg.org/Freeyourgadget/Gadgetbridge.git gb && cd gb
+          git fetch -q origin '+refs/pull/*/head:refs/pr/*' || true
+          B=b3cb625dab178d07a29cdb9d4297573deb76fcbf; git fetch -q origin pull/7250/head || true
+          X=app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi; D=app/src/main/java/nodomain/freeyourgadget/gadgetbridge/devices/xiaomi; H=app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/healthconnect
+          mkdir ../o; O=$PWD/../o
+          git log --format='%h %ad %an %s' --date=short $B..origin/master -- $X $D $H > $O/log.txt
+          git log --format='%h %ad %an %s' --date=short origin/master -- $X/activity/impl/SleepDetailsParser.java > $O/sleeplog.txt
+          git diff $B origin/master -- $X/activity $D app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity > $O/xiaomi.diff
+          git diff $B origin/master -- $H > $O/hc.diff
+          git for-each-ref --format='%(refname)' refs/pr | while read r; do n=${r##*/}; [ "$n" -ge 7200 ] || continue; if git diff --name-only origin/master...$r 2>/dev/null | grep -q SleepDetailsParser; then echo "$n $(git log -1 --format='%h %ad %s' --date=short $r)"; git diff origin/master...$r > $O/pr-$n.diff; fi; done > $O/prs.txt || true
+          mkdir $O/base; git archive $B app/src/main/java app/src/main/proto app/src/test app/src/main/res/values/strings.xml app/src/main/res/xml | tar x -C $O/base
+          cd $O && git init -q -b source && git add -A && git -c user.name=x -c user.email=x@users.noreply.github.com commit -qm "$GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" source
