@@ -123,7 +123,7 @@ public final class Inbox extends NotificationListenerService {
                 at = last.getTimestamp();
             }
         }
-        if (who == null || text == null || Codes.secret(text.toString())) return null;
+        if (who == null || who.toString().trim().isEmpty() || text == null || Codes.secret(text.toString())) return null;
 
         Item i = new Item();
         byte[] b = new byte[12];
