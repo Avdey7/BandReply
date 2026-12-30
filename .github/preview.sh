@@ -54,6 +54,6 @@ echo "== sent texts on the phone (must be exactly one)" >> $R
 adb root > /dev/null; sleep 4; adb shell "content query --uri content://sms --projection address:type:read:body" >> $R 2>&1
 adb shell am start -W -n $P/.MainActivity; shot 2-home
 adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez settings true; shot 3-settings
-adb shell cmd uimode night yes; shot 4-settings-dark
+shot 4-settings2
 adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity; shot 5-home-dark
 adb logcat -d | grep -A9 "FATAL EXCEPTION" | head -40 > shots/crash.txt; true

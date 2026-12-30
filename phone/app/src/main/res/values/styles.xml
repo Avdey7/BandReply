@@ -1,15 +1,16 @@
 <resources>
-    <color name="ink">#10201E</color><color name="soft">#4C5F5C</color><color name="paper">#EAF3F1</color><color name="card">#FFFFFF</color><color name="done">#0B6E63</color><color name="on_done">#FFFFFF</color><color name="line">#C3D5D1</color>
-    <bool name="dark_icons">true</bool>
-    <style name="App" parent="android:Theme.DeviceDefault.DayNight">
+    <!-- The same black, gray and white as the band's own screens, in any phone theme. -->
+    <color name="ink">#FFFFFF</color><color name="soft">#A8ABB2</color><color name="paper">#000000</color><color name="card">#1C1D20</color>
+    <color name="button">#3A3B40</color><color name="button2">#292A2E</color><color name="line">#3A3B40</color><color name="ic_back">#292A2E</color>
+    <style name="App" parent="android:Theme.DeviceDefault">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionBar">false</item>
         <item name="android:windowBackground">@color/paper</item>
-        <item name="android:windowLightStatusBar">@bool/dark_icons</item>
-        <item name="android:windowLightNavigationBar">@bool/dark_icons</item>
-        <item name="android:colorAccent">@color/done</item>
-        <item name="android:navigationBarColor">@color/card</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorAccent">@color/ink</item>
+        <item name="android:navigationBarColor">@color/paper</item>
         <item name="android:statusBarColor">@color/paper</item>
+        <item name="android:forceDarkAllowed">false</item>
     </style>
-    <color name="ic_back">#0B5E57</color>
 </resources>

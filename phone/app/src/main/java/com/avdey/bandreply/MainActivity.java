@@ -87,7 +87,7 @@ public final class MainActivity extends Activity {
     private void draw() {
         for (TextView t : new TextView[] {home, tune}) {
             boolean on = (t == tune) == settings;
-            int c = getColor(on ? R.color.done : R.color.soft);
+            int c = getColor(on ? R.color.ink : R.color.soft);
             t.setSelected(on);
             t.setTextColor(c);
             t.setCompoundDrawableTintList(ColorStateList.valueOf(c));
@@ -131,13 +131,13 @@ public final class MainActivity extends Activity {
             button(card, "Send a test message", false, this::test);
         } else {
             // One thing to do at a time, the rest is only a list.
-            text(card, left == 1 ? "One step left" : left + " steps left", 15, true, R.color.done, 0);
+            text(card, left == 1 ? "One step left" : left + " steps left", 15, true, R.color.soft, 0);
             text(card, next.title, 24, true, R.color.ink, 4);
             text(card, next.why, 16, false, R.color.soft, 6);
             if (next.go != null) button(card, next.go, true, next.act);
             if (next.more != null) button(card, next.more, false, next.act2);
             LinearLayout list = group("Setup");
-            for (Step s : steps) text(list, (s.ok ? "✓   " : "○   ") + s.title, 16, s == next, s.ok ? R.color.done : s == next ? R.color.ink : R.color.soft, s == steps[0] ? 0 : 12);
+            for (Step s : steps) text(list, (s.ok ? "✓   " : "○   ") + s.title, 16, s == next, s == next || s.ok ? R.color.ink : R.color.soft, s == steps[0] ? 0 : 12);
         }
         if (!log.isEmpty()) {
             String[] lines = log.split("\n");
@@ -210,9 +210,26 @@ public final class MainActivity extends Activity {
         w.setLineSpacing(0, 1.15f);
         w.setMinHeight(dp(56));
         w.setSwitchPadding(dp(16));
+        // Like on the band: a white track means on.
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        w.setTrackDrawable(track());
+        w.setThumbDrawable(thumb());
+        w.setTrackTintList(new ColorStateList(states, new int[] {getColor(R.color.ink), getColor(R.color.button)}));
+        w.setThumbTintList(new ColorStateList(states, new int[] {getColor(R.color.card), getColor(R.color.soft)}));
         w.setChecked(Bridge.prefs(this).getBoolean(key, key.equals("done")));
         w.setOnCheckedChangeListener((v, on) -> { Bridge.prefs(this).edit().putBoolean(key, on).apply(); Inbox.reload(); });
         into.addView(w, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private Drawable track() {
+        GradientDrawable g = shape(R.color.ink, 15);
+        g.setSize(dp(52), dp(30));
+        return g;
+    }
+    private Drawable thumb() {
+        GradientDrawable g = shape(R.color.ink, 12);
+        g.setSize(dp(24), dp(24));
+        return new android.graphics.drawable.InsetDrawable(g, dp(3));
     }
 
     private TextView text(LinearLayout into, String s, int size, boolean bold, int color, int top) {
@@ -229,8 +246,8 @@ public final class MainActivity extends Activity {
     }
 
     private void button(LinearLayout into, String s, boolean main, Runnable r) {
-        TextView b = text(into, s, 17, true, main ? R.color.on_done : R.color.done, into.getChildCount() == 0 ? 0 : main ? 16 : 8);
-        Drawable base = main ? shape(R.color.done, 26) : shape(R.color.paper, 26);
+        TextView b = text(into, s, 17, true, R.color.ink, into.getChildCount() == 0 ? 0 : main ? 16 : 8);
+        Drawable base = shape(main ? R.color.button : R.color.button2, 26);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33888888), base, null));
         b.setGravity(Gravity.CENTER);
         b.setMinHeight(dp(52));

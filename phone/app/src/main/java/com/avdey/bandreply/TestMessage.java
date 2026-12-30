@@ -23,7 +23,7 @@ public final class TestMessage extends BroadcastReceiver {
         Person me = new Person.Builder().setName("Me").build(), test = new Person.Builder().setName("Test").build();
         m.cancel(ID);
         m.notify(ID, new Notification.Builder(c, CHANNEL)
-            .setSmallIcon(R.drawable.ic_front)
+            .setSmallIcon(R.drawable.ic_note)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setStyle(new Notification.MessagingStyle(me).addMessage("Answer me from the band", System.currentTimeMillis(), test))
             .addAction(new Notification.Action.Builder(null, "Reply", back).addRemoteInput(new RemoteInput.Builder(TEXT).setLabel("Reply").build()).build())

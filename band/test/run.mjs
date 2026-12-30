@@ -56,7 +56,7 @@ mv(100,400,100,100);ok(pg.view,'list');ok(pg.cards.length,5)
 // промежуток между карточками ничего не открывает
 tap(100,192);ok(pg.view,'list')
 // вкладка опций: каждый переключатель работает сразу и переживает перезапуск
-tap(150,480);ok(pg.view,'set');ok(pg.head,'Settings');ok(pg.cards.length,0);ok(pg.rows.length,5);ok(pg.rows[3].note,'Connected')
+tap(150,480);ok(pg.view,'set');ok(pg.head,'Settings');ok(pg.cards.length,0);ok(pg.rows.length,6);ok(pg.rows[3].note,'Connected')
 let buzz=0;const vb=pg.buzz;pg.buzz=function(m){if(this.opt.vibro)buzz++};tap(100,100);ok(pg.opt.vibro,false);ok(pg.rows[0].note,'Off');ok(buzz,0);tap(100,100);ok(pg.opt.vibro,true);ok(buzz,1);pg.buzz=vb
 ok(pg.keys.some(k=>k.k==='#ffc94d'),true);tap(100,190);ok(pg.keys.some(k=>k.k==='#ffc94d'),false);{const z=list();ok(z.opt.vowel,false);ok(z.keys.some(k=>k.k==='#ffc94d'),false)}L.on;tap(100,190);ok(pg.opt.vowel,true)
 mv(100,400,100,200);ok(pg.view,'set');pg.rowTap(4);ok(pg.view,'kb');ok(pg.to,null);ok(pg.sendText,'Done');mv(40,430,150,435);ok(pg.view,'set')
@@ -93,7 +93,8 @@ tap(100,100);tap(100,200);sw('дома');b('send');o=L.out.at(-1);pg.keep();pg.s
 // новое сообщение под пальцем не подменяет выбранное; при ответе экран не прыгает
 pg.acted=0;pg.cardDown(0);pg.onStart(ev(100,100));L.on({t:'new',item:it('z','Новый','!')});ok(pg.items[0].id,'a');pg.onEnd({});pg.cardTap(0);ok(pg.head,'Мама');ok(pg.items[0].id,'z');tap(100,200);L.on({t:'list',on:true,items:six});ok(pg.view,'kb');mv(40,430,150,435);ok(pg.cards[0].who,'Мама')
 pg.lastKb=0;pg.acted=0;ok(pg.onBackPress(),false);pg.onHide();await wait(600);ok(back,0);pg.onShow() // браслет закрыл сам: своего выхода уже нет
-mv(20,200,150,205);await wait(600);ok(back,1);ok(pg.bye,'bye')
+mv(20,200,150,205);await wait(600);ok(back,1);ok(pg.bye,true);ok(JSON.parse(S.exit),'app');pg=list();L.on({t:'list',on:true,items:six});back=0;mv(20,200,150,205);await wait(200);ok(back,1) // второй раз уже без ожидания
+S.exit='';back=1
 // нет связи, пустой список, нет доступа
 pg=list();L.on({t:'none'});ok(pg.hint,'No connection to phone');L.out.length=0;tap(100,350);ok(L.out[0],'hi');ok(pg.hintBtn,'');L.on({t:'list',on:false,items:[]});if(!/access/.test(pg.hint))throw Error(pg.hint);L.on({t:'list',on:true,items:[]});ok(pg.hint,'No new messages');L.on({t:'list',items:[{},null,{id:'q'}]});ok(pg.cards.length,0)
 // из уведомления: кнопка ведёт сразу к клавиатуре и один раз, самооткрытие не мешает писать

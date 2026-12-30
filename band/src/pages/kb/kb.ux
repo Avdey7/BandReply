@@ -1,8 +1,8 @@
 <template>
   <!-- Касания ловит один слой на весь экран: координаты сразу совпадают с пикселями экрана. -->
-  <div class="root {{bye}}" @touchstart="onStart" @touchmove="onMove" @touchend="onEnd" @touchcancel="onCancel">
+  <div class="root" @touchstart="onStart" @touchmove="onMove" @touchend="onEnd" @touchcancel="onCancel">
     <!-- @swipe и @longpress глушат системный выход свайпом. Клавиатуре это и нужно, а в списках выходит сам браслет, со своей анимацией. -->
-    <div class="abs kbd" @swipe="onSwipe" @longpress="onLong">
+    <div class="abs kbd" show="{{view === 'kb'}}" @swipe="onSwipe" @longpress="onLong">
     <text class="abs top">{{top}}</text>
     <text class="abs name" style="color: {{nameK}};">{{name}}</text>
     <div class="abs line"><text class="abs run" style="left: {{runX}}px; width: {{runW}}px;">{{shown}}</text></div>
@@ -56,6 +56,8 @@
       <text class="abs oktext" if="{{view === 'done'}}">Sent</text>
       <text class="abs okwho" if="{{view === 'done'}}">{{full}}</text>
     </div>
+    <!-- Выход: чёрная шторка вслед за пальцем. Перерисовать надо только её край, а не весь экран, поэтому без рывков. -->
+    <div class="abs curtain" if="{{bye}}"></div>
   </div>
 </template>
 <script>
@@ -76,10 +78,11 @@ const HOLD = 400 // через столько миллисекунд зажат�
 const LETTERS = 12 // сначала по букве, после стольких букв словами
 const OWN_MAX = 80 // сколько своих слов помнить на каждый язык
 const FOOT = 440 // ниже вкладки или главная кнопка
-// Как в самом браслете: серые кнопки с белым текстом. Бирюзовый только «включено», оранжевый только ошибка,
+// Как в самом браслете: серые кнопки с белым текстом. Белый это ещё и «включено», оранжевый только ошибка,
 // жёлтый только у гласных. Всё остальное белое и серое.
-const MAIN = '#6fe3d4'
+const MAIN = '#ffffff'
 const SOFT = '#a8abb2'
+const VERSION = '0.16.0'
 const BAD = '#ff9d80'
 const VOWEL = '#ffc94d'
 const DIGITS = '1234567890'.split('').map((c, i) => ({
@@ -94,7 +97,7 @@ const place = (list, size, w, vowel) => list.map(k => ({
 const AREAS = [['lang', 8, 403, 49, 51], ['mode', 57, 403, 49, 51], ['mark', 106, 403, 49, 51], ['del', 155, 403, 49, 51], ['send', 40, 455, 132, 50]]
 
 export default {
-  private: { view: 'list', head: 'Chats', cards: [], rows: [], out: '', bye: '', hint: 'Connecting to phone…', hintBtn: '', full: '', fullH: 40, nameK: SOFT, sendText: 'Done', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
+  private: { view: 'list', head: 'Chats', cards: [], rows: [], out: '', bye: false, hint: 'Connecting to phone…', hintBtn: '', full: '', fullH: 40, nameK: SOFT, sendText: 'Done', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
 
   onInit() {
     this.words = []
@@ -124,7 +127,8 @@ export default {
     this.touch = null
     this.wait = []
     this.jumped = ''
-    this.closing = false
+    this.closing = 0
+    this.exit1 = ''
     this.hidden = false
     this.down = null // карточка, на которой начался жест
     this.acted = 0 // когда сработал последний взмах: система может сообщить о нём дважды
@@ -145,6 +149,7 @@ export default {
       if (!v || !Array.isArray(v.words)) return
       this.kept = { id: String(v.id || ''), words: v.words.filter(x => typeof x === 'string'), r: v.r && v.r.n ? v.r : null }
     })
+    this.load('exit', v => { this.exit1 = v })
     this.load('set', v => {
       for (const k in this.opt) if (typeof v[k] === 'boolean') this.opt[k] = v[k]
       if (!this.opt.vowel) this.showKeys()
@@ -277,14 +282,15 @@ export default {
     this.cards = []
     this.hint = ''
     this.hintBtn = ''
-    const sw = (name, on) => ({ name: name, note: on ? 'On' : 'Off', k: on ? MAIN : SOFT, sw: true, bg: on ? MAIN : '#4b4d54', x: on ? 25 : 3, kn: on ? '#06201d' : '#ffffff' })
+    const sw = (name, on) => ({ name: name, note: on ? 'On' : 'Off', k: on ? MAIN : SOFT, sw: true, bg: on ? MAIN : '#3a3b40', x: on ? 25 : 3, kn: on ? '#1c1d20' : '#a8abb2' })
     const go = (name, note, k) => ({ name: name, note: note, k: k, sw: false, bg: MAIN, x: 3, kn: MAIN })
     this.rows = [
       sw('Vibration', this.opt.vibro),
       sw('Vowel color', this.opt.vowel),
       sw('Auto language', this.opt.auto),
       go('Phone', this.linked ? 'Connected' : this.linked === null ? 'Connecting…' : 'No link. Retry', this.linked === false ? BAD : this.linked ? MAIN : SOFT),
-      go('Practice', 'Goes to nobody', SOFT)
+      go('Practice', 'Goes to nobody', SOFT),
+      go('Version', VERSION + (this.exit1 ? ' · exit: ' + this.exit1 : ''), SOFT)
     ]
   },
   choose(i) {
@@ -455,8 +461,8 @@ export default {
     this.top = ''
     this.keep()
     this.save('draft', this.kept || '')
-    this.bye = 'bye' // экран уезжает вправо, вслед за пальцем
-    setTimeout(() => this.quit(), 190)
+    this.bye = true
+    setTimeout(() => this.quit(), 150)
   },
   quit() {
     if (this.closed) return
@@ -473,19 +479,27 @@ export default {
   },
   busy() { return !!(this.path || this.drag) || Date.now() - this.lastKb < 600 },
   // Системный жест «назад»: на буквах гасим, в остальных местах выходим сами.
-  // Из списка выпускает сам браслет: страница едет за пальцем, как в его приложениях.
-  // Если прошивка этого не сделала, через мгновение уезжаем сами.
-  close() {
-    if (this.closing || this.gone) return
-    this.closing = true
-    setTimeout(() => { this.closing = false; if (!this.dead && !this.hidden) this.leave() }, 350)
+  // Из списка выпускает сам браслет: страница едет за пальцем, как в его приложениях. Тогда приходит onBackPress.
+  // Если прошивка этого не делает, запоминаем и в следующий раз закрываемся сразу, без ожидания.
+  close(system) {
+    if (this.gone) return
+    if (system) {
+      if (this.closing) clearTimeout(this.closing)
+      this.closing = setTimeout(() => { this.closing = 0; if (!this.dead && !this.hidden) this.leave() }, 600)
+      this.exits('band')
+      return
+    }
+    if (this.closing) return
+    if (this.exit1 === 'app') { this.leave(); return }
+    this.closing = setTimeout(() => { this.closing = 0; if (!this.dead && !this.hidden) { this.exits('app'); this.leave() } }, 300)
   },
+  exits(who) { if (this.exit1 !== who) { this.exit1 = who; this.save('exit', who) } },
   onHide() { this.hidden = true },
   onShow() { this.hidden = false },
   onBackPress() {
     if (this.view === 'list') {
       if (!this.closing && Date.now() - this.acted < 600) return true // это тот же взмах, что привёл к списку
-      this.close()
+      this.close(true)
       return false
     }
     if (this.view !== 'kb') { if (!this.touch && Date.now() - this.lastKb > 600) this.flick('right') }
@@ -821,8 +835,8 @@ export default {
 .root { width: 212px; height: 520px; background-color: #000000; }
 .abs { position: absolute; }
 .kbd { left: 0px; top: 0px; width: 212px; height: 520px; }
-.bye { animation-name: bye; animation-duration: 170ms; animation-timing-function: ease-in; animation-fill-mode: forwards; }
-@keyframes bye { from { transform: translateX(0px); } to { transform: translateX(212px); } }
+.curtain { left: 0px; top: 0px; width: 212px; height: 520px; background-color: #000000; animation-name: bye; animation-duration: 140ms; animation-timing-function: ease-out; animation-fill-mode: forwards; }
+@keyframes bye { from { transform: translateX(-212px); } to { transform: translateX(0px); } }
 .top { left: 66px; top: 2px; width: 80px; height: 36px; font-size: 27px; color: #ffffff; text-align: center; }
 .name { left: 53px; top: 9px; width: 106px; height: 28px; font-size: 19px; text-align: center; lines: 1; text-overflow: ellipsis; }
 .over { left: 0px; top: 0px; width: 212px; height: 520px; background-color: #000000; }
