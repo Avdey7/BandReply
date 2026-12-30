@@ -18,9 +18,18 @@ band '{"t":"hi"}'
 echo "== list for the band (must hold one message, no code)" >> $R; said >> $R
 ID=$(said | grep -o '"id":"[0-9a-f]*"' | head -1 | cut -d'"' -f4)
 KEY=$(adb shell dumpsys notification --noredact | grep -o 'key=0|com.google.android.apps.messaging|2|[^:]*:incoming_message:[0-9]*|[0-9]*' | head -9 | tail -1 | cut -c5- )
-echo "== the notification button (result=-1 means taken)" >> $R; echo "$KEY" >> $R
-for K in $(adb shell dumpsys notification --noredact | grep -o 'key=0|com.google.android.apps.messaging|2|[^:]*:incoming_message:[0-9]*|[0-9]*' | cut -c5- | sort -u); do
-  adb shell am broadcast -a $P.OPEN_NOTIFICATION -n $P/.FromBand --es device AA:BB:CC:DD:EE:FF --es key "'$K'" | grep result >> $R; done
+press() { adb shell am broadcast --include-stopped-packages -a fake.PRESS -n nodomain.freeyourgadget.gadgetbridge/fake.Log --es app "$2" --es key "'$1'" > /dev/null; sleep ${3:-4}; }
+M=com.google.android.apps.messaging
+echo "== the button: text (band), code (band, list only), lost key (band, list only), another app (phone)" >> $R
+adb logcat -c
+for K in $(adb shell dumpsys notification --noredact | grep -o 'key=0|com.google.android.apps.messaging|2|[^:]*:incoming_message:[0-9]*|[0-9]*' | cut -c5- | sort -u); do press "$K" $M; done
+press "0|gone|1|x|1" $M; press "0|gone|1|x|1" com.other
+echo "== the button right after the app was killed" >> $R
+K=$(adb shell dumpsys notification --noredact | grep -o 'key=0|com.google.android.apps.messaging|2|[^:]*:incoming_message:[0-9]*|[0-9]*' | cut -c5- | sort -u | head -1)
+adb shell am kill $P; adb shell "ps -A | grep bandreply" >> $R; press "$K" $M 9
+said >> $R; adb shell run-as $P true 2>/dev/null
+band '{"t":"hi"}'
+ID=$(said | grep -o '"id":"[0-9a-f]*"' | tail -1 | cut -d'"' -f4)
 adb logcat -c
 band "{\"t\":\"send\",\"id\":\"$ID\",\"n\":\"one\",\"text\":\"Yes, on my way\"}"
 band "{\"t\":\"send\",\"id\":\"$ID\",\"n\":\"one\",\"text\":\"Yes, on my way\"}"

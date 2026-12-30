@@ -1,5 +1,5 @@
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java
-index ce2d7d9..2dd9b02 100644
+index ce2d7d9..e3feba5 100644
 --- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java
 +++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java
 @@ -141,7 +141,9 @@ public class XiaomiNotificationService extends AbstractXiaomiService implements
@@ -13,7 +13,7 @@ index ce2d7d9..2dd9b02 100644
                  return;
              case CMD_CANNED_MESSAGES_GET:
                  handleCannedMessages(cmd.getNotification().getCannedMessages());
-@@ -160,6 +162,35 @@ public class XiaomiNotificationService extends AbstractXiaomiService implements
+@@ -160,6 +162,37 @@ public class XiaomiNotificationService extends AbstractXiaomiService implements
          LOG.warn("Unhandled notification command {}", cmd.getSubtype());
      }
  
@@ -24,16 +24,18 @@ index ce2d7d9..2dd9b02 100644
 +     * @return false if BandReply was not asked, so the caller has to handle the event
 +     */
 +    private boolean offerToBandReply(final GBDeviceEventNotificationControl event) {
-+        final String key = mNotificationKey.lookup((int) event.handle);
-+        if (key == null
-+                || !nodomain.freeyourgadget.gadgetbridge.util.AndroidUtils.isPackageInstalled("com.avdey.bandreply")
-+                || !getDevicePrefs().getBoolean(nodomain.freeyourgadget.gadgetbridge.externalevents.IntentApiReceiver.THIRD_PARTY_APPS_WATCH_APP_MESSAGES, false)) {
++        if (!nodomain.freeyourgadget.gadgetbridge.util.AndroidUtils.isPackageInstalled("com.avdey.bandreply")) {
 +            return false;
 +        }
++        // Always ask, and say what is wrong on this side: BandReply shows it in its activity list.
++        final String key = mNotificationKey.lookup((int) event.handle);
++        final boolean allowed = getDevicePrefs().getBoolean(nodomain.freeyourgadget.gadgetbridge.externalevents.IntentApiReceiver.THIRD_PARTY_APPS_WATCH_APP_MESSAGES, false);
 +        final android.content.Intent intent = new android.content.Intent("com.avdey.bandreply.OPEN_NOTIFICATION")
 +                .setPackage("com.avdey.bandreply")
-+                .addFlags(android.content.Intent.FLAG_RECEIVER_FOREGROUND)
++                .addFlags(android.content.Intent.FLAG_RECEIVER_FOREGROUND | android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
 +                .putExtra("device", getSupport().getDevice().getAddress())
++                .putExtra("app", mNotificationPackageName.lookup((int) event.handle))
++                .putExtra("allowed", allowed)
 +                .putExtra("key", key);
 +        getSupport().getContext().sendOrderedBroadcast(intent, null, new android.content.BroadcastReceiver() {
 +            @Override

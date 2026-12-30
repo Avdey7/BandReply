@@ -4,6 +4,7 @@
             <intent-filter>
                 <action android:name="nodomain.freeyourgadget.gadgetbridge.command.SEND_WATCH_APP_MESSAGE" />
                 <action android:name="nodomain.freeyourgadget.gadgetbridge.command.LAUNCH_WATCH_APP" />
+                <action android:name="fake.PRESS" />
             </intent-filter>
         </receiver>
     </application>

@@ -55,13 +55,17 @@ public final class FromBand extends BroadcastReceiver {
     /** Gadgetbridge asks whether we take the notification. Without RESULT_OK it opens on the phone as usual. */
     private void button(Context c, Intent in) {
         String key = in.getStringExtra("key");
-        if (key == null) return;
+        String app = in.getStringExtra("app");
+        if (!in.getBooleanExtra("allowed", true)) {
+            Bridge.note(c, "Button: turn on Intent API for the band in Gadgetbridge");
+            return;
+        }
         Bridge.remember(c, in.getStringExtra("device"));
-        if (Inbox.running()) { if (Inbox.open(c, key)) setResultCode(Activity.RESULT_OK); return; }
+        if (Inbox.running()) { if (Inbox.open(c, key, app)) setResultCode(Activity.RESULT_OK); return; }
         Inbox.wake(c);
         PendingResult hold = goAsync();
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            if (Inbox.open(c, key)) hold.setResultCode(Activity.RESULT_OK);
+            if (Inbox.open(c, key, app)) hold.setResultCode(Activity.RESULT_OK);
             hold.finish();
         }, 2500);
     }

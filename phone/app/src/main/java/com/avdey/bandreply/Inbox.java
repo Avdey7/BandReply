@@ -72,17 +72,31 @@ public final class Inbox extends NotificationListenerService {
         Bridge.launch(c);
     }
 
-    /** The button of a notification was pressed on the band. True if that notification can be answered from there. */
-    static boolean open(Context c, String key) {
+    /**
+     * The button of a notification was pressed on the band. True if the band takes over, false if the phone should open it as usual.
+     * A chat never falls back to the phone: if its message cannot be found, the band shows the list instead.
+     */
+    static boolean open(Context c, String key, String app) {
         Inbox me = live;
-        if (me != null) {
+        StatusBarNotification found = null;
+        if (me != null && key != null) {
             // The button was pressed for this very notification, so it counts even if messengers are off in the settings.
             StatusBarNotification[] one = me.getActiveNotifications(new String[] {key});
-            if (one != null) for (StatusBarNotification s : one) me.take(s, true);
+            if (one != null) for (StatusBarNotification s : one) { found = s; me.take(s, true); }
         }
         String id = null;
         synchronized (ITEMS) { for (Item i : ITEMS) if (i.key.equals(key)) id = i.id; }
-        if (id == null) return false;
+        if (id == null) {
+            boolean sms = app != null && app.equals(Telephony.Sms.getDefaultSmsPackage(c));
+            Bridge.note(c, "Button: " + (me == null ? "notification access is not connected" : key == null ? "Gadgetbridge no longer knows this notification"
+                : found == null ? "the notification is gone from the phone" : replyOf(found.getNotification()) == null ? "this notification has no Reply" : "this message is not sent to the band")
+                + (sms ? ", showing the list" : ", opening on the phone"));
+            if (!sms) return false;
+            synchronized (ITEMS) { openId = null; }
+            Bridge.launch(c);
+            return true;
+        }
+        Bridge.note(c, "Button: opening the keyboard on the band");
         show(c, id, true);
         // If the app was already open on the band it will not ask again, so tell it.
         if (System.currentTimeMillis() - bandAt < OPEN) try { Bridge.send(c, list()); } catch (JSONException e) { /* cannot happen with these types */ }
