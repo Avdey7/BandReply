@@ -25,7 +25,7 @@ jobs:
           cd gb && git fetch -q origin pull/7250/head && git checkout -q "$COMMIT" && git submodule update -q --init
           git apply --verbose ../own/gadgetbridge/reply-button.patch ../own/gadgetbridge/sleep-v6.patch
           cp ../own/gadgetbridge/SameMessage.java app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/
-          cp ../own/gadgetbridge/SleepDetailsV6Test.java app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/
+          cp ../own/gadgetbridge-test/SleepDetailsV6Test.java app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/activity/impl/
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
