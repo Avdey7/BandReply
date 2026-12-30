@@ -14,7 +14,9 @@
     <div class="abs send"><text class="sendtxt">{{sendText}}</text></div>
     <!-- Всё остальное лежит поверх клавиатуры: она уже готова и открывается сразу. -->
     <div class="abs over" if="{{view !== 'kb'}}">
-      <div class="abs roll" style="top: {{74 + rollY}}px;">
+      <!-- Браслет обрезает детей по размеру родителя, поэтому у roll высота настоящая, а area не даёт ей вылезти за экран. -->
+      <div class="abs area">
+      <div class="abs roll" style="top: {{6 + rollY}}px; height: {{rollH}}px;">
         <div class="abs card" for="{{cards}}" style="top: {{$item.t}}px; background-color: {{$item.i === hot ? '#3a4442' : '#1e2423'}};">
           <text class="abs cwho">{{$item.who}}</text>
           <text class="abs cwhen" style="color: {{$item.k}};">{{$item.when}}</text>
@@ -26,7 +28,8 @@
           <div class="abs sw" if="{{$item.sw}}" style="background-color: {{$item.bg}};"><div class="abs knob" style="left: {{$item.x}}px; background-color: {{$item.kn}};"></div></div>
         </div>
       </div>
-      <text class="abs full" if="{{view === 'read'}}" style="top: {{74 + fullY}}px; height: {{fullH}}px;">{{full}}</text>
+      <text class="abs full" if="{{view === 'read'}}" style="top: {{6 + fullY}}px; height: {{fullH}}px;">{{full}}</text>
+      </div>
       <!-- Полосы сверху и снизу закрывают то, что прокрутили. -->
       <div class="abs lid"><text class="abs head">{{head}}</text></div>
       <div class="abs foot"></div>
@@ -85,7 +88,7 @@ const place = (list, size, w, vowel) => list.map(k => ({
 const AREAS = [['lang', 8, 403, 49, 51], ['mode', 57, 403, 49, 51], ['mark', 106, 403, 49, 51], ['del', 155, 403, 49, 51], ['send', 40, 455, 132, 50]]
 
 export default {
-  private: { view: 'list', head: 'Чаты', cards: [], rows: [], rollY: 0, hot: -1, hint: 'Связываюсь с телефоном…', hintBtn: '', full: '', fullY: 0, fullH: 40, nameK: SOFT, sendText: 'Готово', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
+  private: { view: 'list', head: 'Чаты', cards: [], rows: [], rollY: 0, rollH: 20, hot: -1, hint: 'Связываюсь с телефоном…', hintBtn: '', full: '', fullY: 0, fullH: 40, nameK: SOFT, sendText: 'Готово', name: '', top: '', shown: '|', runX: 0, runW: 200, moreL: '', moreR: '', keys: [], langText: 'en', modeText: '123', markText: '.' },
 
   onInit() {
     this.words = []
@@ -242,7 +245,7 @@ export default {
       const draft = this.kept && this.kept.id === x.id
       return { i: i, t: i * CARD, who: x.who, text: x.text, when: draft ? 'начато' : this.ago(x.at), k: draft ? MAIN : SOFT }
     })
-    this.rollH = this.items.length * CARD - 8
+    this.rollH = Math.max(20, this.items.length * CARD - 8)
     this.roll(this.rollY)
     const empty = !this.items.length
     this.hint = !empty ? '' : this.linked === false ? 'Нет связи с телефоном' : this.linked === null ? 'Связываюсь с телефоном…'
@@ -784,7 +787,8 @@ export default {
 .top { left: 66px; top: 2px; width: 80px; height: 36px; font-size: 27px; color: #6fe3d4; text-align: center; }
 .name { left: 53px; top: 9px; width: 106px; height: 28px; font-size: 19px; text-align: center; lines: 1; text-overflow: ellipsis; }
 .over { left: 0px; top: 0px; width: 212px; height: 520px; background-color: #000000; }
-.roll { left: 6px; width: 200px; height: 20px; }
+.area { left: 0px; top: 68px; width: 212px; height: 372px; }
+.roll { left: 6px; width: 200px; }
 .lid { left: 0px; top: 0px; width: 212px; height: 68px; background-color: #000000; }
 .foot { left: 0px; top: 440px; width: 212px; height: 80px; background-color: #000000; }
 .head { left: 34px; top: 24px; width: 144px; height: 36px; font-size: 25px; font-weight: bold; color: #ffffff; text-align: center; lines: 1; text-overflow: ellipsis; }
