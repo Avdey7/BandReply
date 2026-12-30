@@ -17,12 +17,12 @@
       <!-- Браслет обрезает детей по размеру родителя, поэтому у roll высота настоящая, а area не даёт ей вылезти за экран. -->
       <div class="abs area">
       <div class="abs roll" style="top: {{6 + rollY}}px; height: {{rollH}}px;">
-        <div class="abs card" for="{{cards}}" style="top: {{$item.t}}px; background-color: {{$item.i === hot ? '#3a4442' : '#1e2423'}};">
+        <div class="abs card" for="{{cards}}" style="top: {{$item.t}}px; background-color: {{$item.i === hot ? '#3a3b40' : '#1c1d20'}};">
           <text class="abs cwho">{{$item.who}}</text>
           <text class="abs cwhen" style="color: {{$item.k}};">{{$item.when}}</text>
           <text class="abs ctext">{{$item.text}}</text>
         </div>
-        <div class="abs row" for="{{rows}}" style="top: {{$item.t}}px; background-color: {{$item.i === hot ? '#3a4442' : '#1e2423'}};">
+        <div class="abs row" for="{{rows}}" style="top: {{$item.t}}px; background-color: {{$item.i === hot ? '#3a3b40' : '#1c1d20'}};">
           <text class="abs rname">{{$item.name}}</text>
           <text class="abs rnote" style="color: {{$item.k}};">{{$item.note}}</text>
           <div class="abs sw" if="{{$item.sw}}" style="background-color: {{$item.bg}};"><div class="abs knob" style="left: {{$item.x}}px; background-color: {{$item.kn}};"></div></div>
@@ -38,8 +38,8 @@
       <div class="abs tabs" if="{{view === 'list' || view === 'set'}}">
         <image class="abs i1" src="{{view === 'list' ? '/common/chat1.png' : '/common/chat0.png'}}"></image>
         <image class="abs i2" src="{{view === 'set' ? '/common/set1.png' : '/common/set0.png'}}"></image>
-        <text class="abs tl t1" style="color: {{view === 'list' ? '#6fe3d4' : '#b4c0be'}};">Chats</text>
-        <text class="abs tl t2" style="color: {{view === 'set' ? '#6fe3d4' : '#b4c0be'}};">Settings</text>
+        <text class="abs tl t1" style="color: {{view === 'list' ? '#ffffff' : '#a8abb2'}};">Chats</text>
+        <text class="abs tl t2" style="color: {{view === 'set' ? '#ffffff' : '#a8abb2'}};">Settings</text>
       </div>
       <div class="abs main rbtn" if="{{view === 'read'}}"><text class="mtxt">Reply</text></div>
       <image class="abs ok" if="{{view === 'done'}}" src="/common/done.png"></image>
@@ -70,10 +70,10 @@ const BODY = 366 // их видимая высота
 const FOOT = 440 // ниже вкладки или главная кнопка
 const CARD = 122 // шаг карточек сообщений
 const ROW = 88 // шаг строк в опциях
-// Цвет всегда значит одно и то же: бирюзовый это действие и «включено», оранжевый это ошибка,
+// Как в самом браслете: серые кнопки с белым текстом. Бирюзовый только «включено», оранжевый только ошибка,
 // жёлтый только у гласных. Всё остальное белое и серое.
 const MAIN = '#6fe3d4'
-const SOFT = '#b4c0be'
+const SOFT = '#a8abb2'
 const BAD = '#ff9d80'
 const VOWEL = '#ffc94d'
 const DIGITS = '1234567890'.split('').map((c, i) => ({
@@ -256,7 +256,7 @@ export default {
     this.cards = []
     this.hint = ''
     this.hintBtn = ''
-    const sw = (name, on) => ({ name: name, note: on ? 'On' : 'Off', k: on ? MAIN : SOFT, sw: true, bg: on ? MAIN : '#4a5553', x: on ? 25 : 3, kn: on ? '#06201d' : '#ffffff' })
+    const sw = (name, on) => ({ name: name, note: on ? 'On' : 'Off', k: on ? MAIN : SOFT, sw: true, bg: on ? MAIN : '#4b4d54', x: on ? 25 : 3, kn: on ? '#06201d' : '#ffffff' })
     const go = (name, note, k) => ({ name: name, note: note, k: k, sw: false, bg: MAIN, x: 3, kn: MAIN })
     this.rows = [
       sw('Vibration', this.opt.vibro),
@@ -784,7 +784,7 @@ export default {
 <style>
 .root { width: 212px; height: 520px; background-color: #000000; }
 .abs { position: absolute; }
-.top { left: 66px; top: 2px; width: 80px; height: 36px; font-size: 27px; color: #6fe3d4; text-align: center; }
+.top { left: 66px; top: 2px; width: 80px; height: 36px; font-size: 27px; color: #ffffff; text-align: center; }
 .name { left: 53px; top: 9px; width: 106px; height: 28px; font-size: 19px; text-align: center; lines: 1; text-overflow: ellipsis; }
 .over { left: 0px; top: 0px; width: 212px; height: 520px; background-color: #000000; }
 .area { left: 0px; top: 68px; width: 212px; height: 372px; }
@@ -795,7 +795,7 @@ export default {
 .card { left: 0px; width: 200px; height: 114px; border-radius: 24px; }
 .cwho { left: 14px; top: 8px; width: 112px; height: 32px; font-size: 23px; font-weight: bold; color: #ffffff; lines: 1; text-overflow: ellipsis; }
 .cwhen { left: 124px; top: 12px; width: 64px; height: 26px; font-size: 18px; text-align: right; lines: 1; }
-.ctext { left: 14px; top: 42px; width: 172px; height: 64px; font-size: 23px; line-height: 31px; color: #dbe4e2; lines: 2; text-overflow: ellipsis; }
+.ctext { left: 14px; top: 42px; width: 172px; height: 64px; font-size: 23px; line-height: 31px; color: #e2e3e6; lines: 2; text-overflow: ellipsis; }
 .row { left: 0px; width: 200px; height: 80px; border-radius: 24px; }
 .rname { left: 14px; top: 11px; width: 176px; height: 30px; line-height: 30px; font-size: 21px; font-weight: bold; color: #ffffff; lines: 1; }
 .rnote { left: 14px; top: 43px; width: 180px; height: 26px; font-size: 18px; lines: 1; }
@@ -803,8 +803,8 @@ export default {
 .knob { top: 3px; width: 22px; height: 22px; border-radius: 11px; }
 .hint { left: 20px; top: 180px; width: 172px; height: 134px; font-size: 24px; line-height: 33px; color: #ffffff; text-align: center; }
 .full { left: 14px; width: 186px; font-size: 25px; line-height: 34px; color: #ffffff; }
-.main { width: 148px; height: 56px; border-radius: 28px; background-color: #6fe3d4; align-items: center; justify-content: center; }
-.mtxt { width: 148px; height: 34px; line-height: 34px; font-size: 24px; font-weight: bold; color: #06201d; text-align: center; }
+.main { width: 148px; height: 56px; border-radius: 28px; background-color: #292a2e; align-items: center; justify-content: center; }
+.mtxt { width: 148px; height: 34px; line-height: 34px; font-size: 24px; font-weight: bold; color: #ffffff; text-align: center; }
 .hbtn { left: 32px; top: 324px; }
 .rbtn { left: 32px; top: 448px; }
 .tabs { left: 0px; top: 440px; width: 212px; height: 80px; }
@@ -815,19 +815,19 @@ export default {
 .t2 { left: 100px; }
 .ok { left: 58px; top: 150px; width: 96px; height: 96px; }
 .oktext { left: 16px; top: 262px; width: 180px; height: 38px; font-size: 27px; font-weight: bold; color: #ffffff; text-align: center; }
-.okwho { left: 26px; top: 304px; width: 160px; height: 34px; font-size: 22px; color: #b4c0be; text-align: center; lines: 1; text-overflow: ellipsis; }
+.okwho { left: 26px; top: 304px; width: 160px; height: 34px; font-size: 22px; color: #a8abb2; text-align: center; lines: 1; text-overflow: ellipsis; }
 .line { left: 27px; top: 38px; width: 158px; height: 42px; }
 .run { top: 0px; height: 42px; font-size: 28px; color: #ffffff; lines: 1; }
-.more { top: 37px; width: 13px; height: 42px; font-size: 28px; color: #6fe3d4; text-align: center; }
+.more { top: 37px; width: 13px; height: 42px; font-size: 28px; color: #ffffff; text-align: center; }
 .m1 { left: 14px; }
 .m2 { left: 185px; }
 .key { text-align: center; }
-.b { top: 405px; width: 45px; height: 46px; border-radius: 14px; background-color: #262d2c; align-items: center; justify-content: center; }
+.b { top: 405px; width: 45px; height: 46px; border-radius: 14px; background-color: #292a2e; align-items: center; justify-content: center; }
 .b1 { left: 10px; }
 .b2 { left: 59px; }
 .b3 { left: 108px; }
 .b4 { left: 157px; }
 .btxt { width: 45px; height: 30px; font-size: 20px; color: #ffffff; text-align: center; }
-.send { left: 44px; top: 455px; width: 124px; height: 50px; border-radius: 25px; background-color: #6fe3d4; align-items: center; justify-content: center; }
-.sendtxt { width: 124px; height: 30px; font-size: 21px; font-weight: bold; color: #06201d; text-align: center; }
+.send { left: 44px; top: 455px; width: 124px; height: 50px; border-radius: 25px; background-color: #292a2e; align-items: center; justify-content: center; }
+.sendtxt { width: 124px; height: 30px; font-size: 21px; font-weight: bold; color: #ffffff; text-align: center; }
 </style>

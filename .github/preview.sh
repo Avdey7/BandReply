@@ -12,6 +12,7 @@ adb install -r phone/fakebridge/build/outputs/apk/debug/fakebridge-debug.apk
 adb shell am broadcast --include-stopped-packages -a nodomain.freeyourgadget.gadgetbridge.command.LAUNCH_WATCH_APP -n nodomain.freeyourgadget.gadgetbridge/fake.Log
 adb emu sms send 7045550123 "See you at seven?"; sleep 6
 adb emu sms send 7045550199 "Your verification code is 482913"
+adb shell cmd notification allow_listener nodomain.freeyourgadget.gadgetbridge/fake.Listener
 # The first notification of a fresh emulator can take half a minute.
 for i in $(seq 30); do adb shell dumpsys notification --noredact | grep -q 'text=See you at seven' && break; sleep 3; done; sleep 5
 band '{"t":"hi"}'
@@ -24,7 +25,7 @@ M=com.google.android.apps.messaging
 adb root > /dev/null; sleep 5
 echo "== test message, pressed as Gadgetbridge does: must say band" >> $R
 adb shell pm grant $P android.permission.POST_NOTIFICATIONS
-adb logcat -c; adb shell am broadcast -n $P/.TestMessage > /dev/null; sleep 3
+adb logcat -b main -c; adb shell am broadcast -n $P/.TestMessage > /dev/null; sleep 3
 K=$(adb shell dumpsys notification --noredact | grep -o "key=0|$P|1|[^|]*|[0-9]*" | cut -c5- | sort -u | head -1); echo "$K" >> $R
 press "$K" $P; band '{"t":"hi"}'; said >> $R
 T=$(said | grep -o '"id":"[0-9a-f]*","who":"Test"' | tail -1 | cut -d'"' -f4)
@@ -41,8 +42,11 @@ band "{\"t\":\"send\",\"id\":\"$ID\",\"n\":\"one\",\"text\":\"Yes, on my way\"}"
 band "{\"t\":\"send\",\"id\":\"$ID\",\"n\":\"one\",\"text\":\"Yes, on my way\"}"
 band '{"t":"send","id":"000000","n":"two","text":"To a stranger"}'
 echo "== answers to the band" >> $R; said >> $R
-sleep 4; echo "== sent texts on the phone (must be exactly one)" >> $R
-adb root > /dev/null; sleep 4; adb shell "content query --uri content://sms --projection address:type:body" >> $R 2>&1
+sleep 4; echo "== after the reply: notifications of that chat (must be 0)" >> $R; adb shell dumpsys notification --noredact | sed -n '/Notification List/,/mArchive/p' | grep -c 'text=.*See you at seven' >> $R
+adb emu sms send 7045550123 "See you at seven?"; sleep 6; adb emu sms send 7045550123 "Bring the cable"; sleep 6
+echo "== what the band would show: the text, then after the reply only the two new ones" >> $R; adb logcat -d -s FAKEWATCH:I | grep FAKEWATCH: | sed 's/.*FAKEWATCH: //' >> $R
+sleep 0; echo "== sent texts on the phone (must be exactly one)" >> $R
+adb root > /dev/null; sleep 4; adb shell "content query --uri content://sms --projection address:type:read:body" >> $R 2>&1
 adb shell am start -W -n $P/.MainActivity; shot 2-home
 adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez settings true; shot 3-settings
 adb shell cmd uimode night yes; shot 4-settings-dark

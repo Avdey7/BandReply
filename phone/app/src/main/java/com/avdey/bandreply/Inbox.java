@@ -7,6 +7,8 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Parcelable;
 import android.provider.Telephony;
 import android.service.notification.NotificationListenerService;
@@ -19,6 +21,7 @@ import org.json.JSONObject;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /** Keeps the latest messages that can be answered, in memory only. */
 public final class Inbox extends NotificationListenerService {
@@ -28,6 +31,7 @@ public final class Inbox extends NotificationListenerService {
     /** [id] is random and only ever sent to the band, so knowing it proves that a reply comes from there. */
     private static final class Item { String id, key, who, text; long at; Notification.Action reply; }
 
+    private static final Pattern READ = Pattern.compile("mark (as )?read|прочитан|прочитат", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static volatile Inbox live;
     private static final List<Item> ITEMS = new ArrayList<>();
     private static final List<String> DONE = new ArrayList<>();
@@ -174,6 +178,41 @@ public final class Inbox extends NotificationListenerService {
         return l;
     }
 
+    /**
+     * An answered chat is done: mark it as read with its own button, then clear it from the phone, and so from the band.
+     * Not if something newer has come in since: that has not been seen yet.
+     */
+    private static void finish(String key, long answered) {
+        Handler h = new Handler(Looper.getMainLooper());
+        // The messaging app first redraws the notification with the answer in it, so give it a moment.
+        h.postDelayed(() -> {
+            StatusBarNotification s = seen(key, answered);
+            if (s == null || s.getNotification().actions == null) return;
+            for (Notification.Action a : s.getNotification().actions) {
+                if (a.actionIntent == null || a.getRemoteInputs() != null) continue;
+                if (a.getSemanticAction() != Notification.Action.SEMANTIC_ACTION_MARK_AS_READ && !READ.matcher(String.valueOf(a.title)).find()) continue;
+                try { a.actionIntent.send(); } catch (PendingIntent.CanceledException e) { /* already gone */ }
+                return;
+            }
+        }, 1500);
+        h.postDelayed(() -> {
+            StatusBarNotification s = seen(key, answered);
+            Inbox me = live;
+            if (s != null && me != null) me.cancelNotification(s.getKey());
+        }, 3000);
+    }
+
+    /** The chat's notification, if it is still there and holds nothing newer than the answered message. */
+    private static StatusBarNotification seen(String key, long answered) {
+        Inbox me = live;
+        StatusBarNotification[] one = me == null ? null : me.getActiveNotifications(new String[] {key});
+        if (one == null || one.length == 0) return null;
+        Parcelable[] past = one[0].getNotification().extras.getParcelableArray(Notification.EXTRA_MESSAGES);
+        if (past != null) for (Notification.MessagingStyle.Message m : Notification.MessagingStyle.Message.getMessagesFromBundleArray(past))
+            if (m.getSenderPerson() != null && m.getTimestamp() > answered) return null;
+        return one[0];
+    }
+
     /** Types the text into the message's own Reply button. Returns null, or the reason it did not work. */
     static String reply(Context c, String id, String nonce, String text) {
         Item item = null;
@@ -191,6 +230,7 @@ public final class Inbox extends NotificationListenerService {
         RemoteInput.setResultsSource(fill, RemoteInput.SOURCE_FREE_FORM_INPUT);
         try {
             item.reply.actionIntent.send(c, 0, fill);
+            if (Bridge.prefs(c).getBoolean("done", true)) finish(item.key, item.at);
             return null;
         } catch (PendingIntent.CanceledException e) {
             synchronized (ITEMS) { DONE.remove(nonce); }

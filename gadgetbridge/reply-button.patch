@@ -1,3 +1,20 @@
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java
+index 2a8c9d1..05905a6 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java
+@@ -483,6 +483,12 @@ public class NotificationListener extends NotificationListenerService {
+             }
+         }
+ 
++        final String sameMessage = SameMessage.reasonToSkip(sbn.getKey(), notification, hasPicture);
++        if (sameMessage != null) {
++            LOG.info("Ignoring notification from {}: {}", source, sameMessage);
++            return;
++        }
++
+         NotificationSpec notificationSpec = new NotificationSpec(-1, notification.when);
+         notificationSpec.setKey(sbn.getKey());
+ 
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java
 index ce2d7d9..e3feba5 100644
 --- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java

@@ -149,7 +149,9 @@ public final class MainActivity extends Activity {
     private void drawSettings() {
         title("Settings");
         toggle(group("Messages"), "all", "Messengers", "Besides texts, show WhatsApp, Telegram and other chats that have a Reply button");
-        toggle(group("On the band"), "auto", "Open right away", "A new message opens on the band by itself");
+        LinearLayout band = group("On the band");
+        toggle(band, "done", "Clear after replying", "Marks the chat as read and removes the notification from the phone and the band");
+        toggle(band, "auto", "Open right away", "A new message opens on the band by itself");
         LinearLayout safe = group("Protection");
         text(safe, "Sign-in codes stay off the band", 17, false, R.color.ink, 0);
         text(safe, "Messages with one-time codes stay on the phone. This is always on.", 14, false, R.color.soft, 4);
@@ -208,7 +210,7 @@ public final class MainActivity extends Activity {
         w.setLineSpacing(0, 1.15f);
         w.setMinHeight(dp(56));
         w.setSwitchPadding(dp(16));
-        w.setChecked(Bridge.prefs(this).getBoolean(key, false));
+        w.setChecked(Bridge.prefs(this).getBoolean(key, key.equals("done")));
         w.setOnCheckedChangeListener((v, on) -> { Bridge.prefs(this).edit().putBoolean(key, on).apply(); Inbox.reload(); });
         into.addView(w, new LinearLayout.LayoutParams(-1, -2));
     }

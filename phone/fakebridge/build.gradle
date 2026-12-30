@@ -4,5 +4,7 @@ android {
     namespace 'fake'
     compileSdk 35
     defaultConfig { applicationId 'nodomain.freeyourgadget.gadgetbridge'; minSdk 31; targetSdk 35 }
+    sourceSets { main { java.srcDirs += '../../gadgetbridge' } }   // the very file that goes into Gadgetbridge
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
+dependencies { implementation 'androidx.core:core:1.13.1' }
