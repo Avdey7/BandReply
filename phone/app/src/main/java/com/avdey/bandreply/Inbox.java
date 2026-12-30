@@ -87,7 +87,7 @@ public final class Inbox extends NotificationListenerService {
         String id = null;
         synchronized (ITEMS) { for (Item i : ITEMS) if (i.key.equals(key)) id = i.id; }
         if (id == null) {
-            boolean sms = app != null && app.equals(Telephony.Sms.getDefaultSmsPackage(c));
+            boolean sms = app != null && (app.equals(Telephony.Sms.getDefaultSmsPackage(c)) || app.equals(c.getPackageName()));
             Bridge.note(c, "Button: " + (me == null ? "notification access is not connected" : key == null ? "Gadgetbridge no longer knows this notification"
                 : found == null ? "the notification is gone from the phone" : replyOf(found.getNotification()) == null ? "this notification has no Reply" : "this message is not sent to the band")
                 + (sms ? ", showing the list" : ", opening on the phone"));
@@ -105,8 +105,8 @@ public final class Inbox extends NotificationListenerService {
 
     private Item take(StatusBarNotification s, boolean any) {
         Notification n = s.getNotification();
-        if (n == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0 || s.getPackageName().equals(getPackageName())) return null;
-        if (!any && !s.getPackageName().equals(Telephony.Sms.getDefaultSmsPackage(this)) && !Bridge.prefs(this).getBoolean("all", false)) return null;
+        if (n == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return null;
+        if (!any && !s.getPackageName().equals(getPackageName()) && !s.getPackageName().equals(Telephony.Sms.getDefaultSmsPackage(this)) && !Bridge.prefs(this).getBoolean("all", false)) return null;
         Notification.Action reply = replyOf(n);
         if (reply == null) return null;
 

@@ -128,6 +128,7 @@ public final class MainActivity extends Activity {
                 Bridge.note(this, "Test: asked the band to open Reply");
                 draw();
             });
+            button(card, "Send a test message", false, this::test);
         } else {
             // One thing to do at a time, the rest is only a list.
             text(card, left == 1 ? "One step left" : left + " steps left", 15, true, R.color.done, 0);
@@ -141,7 +142,7 @@ public final class MainActivity extends Activity {
         if (!log.isEmpty()) {
             String[] lines = log.split("\n");
             LinearLayout last = group("Recent activity");
-            for (int i = 0; i < Math.min(4, lines.length); i++) text(last, lines[i], 15, false, R.color.soft, i == 0 ? 0 : 8);
+            for (int i = 0; i < Math.min(6, lines.length); i++) text(last, lines[i], 15, false, R.color.soft, i == 0 ? 0 : 8);
         }
     }
 
@@ -239,6 +240,20 @@ public final class MainActivity extends Activity {
             }
         });
         b.setOnClickListener(v -> { try { r.run(); } catch (RuntimeException e) { details(); } });
+    }
+
+    private void test() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 1);
+            return;
+        }
+        TestMessage.show(this);
+        draw();
+    }
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        super.onRequestPermissionsResult(code, names, results);
+        if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) test();
+        else { Bridge.note(this, "Test message: allow notifications for BandReply first"); draw(); }
     }
 
     private void openBridge() {
