@@ -42,7 +42,7 @@ band "{\"t\":\"send\",\"id\":\"$ID\",\"n\":\"one\",\"text\":\"Yes, on my way\"}"
 band "{\"t\":\"send\",\"id\":\"$ID\",\"n\":\"one\",\"text\":\"Yes, on my way\"}"
 band '{"t":"send","id":"000000","n":"two","text":"To a stranger"}'
 echo "== answers to the band" >> $R; said >> $R
-sleep 4; adb logcat -c; band '{"t":"hi"}'; echo "== list after the reply (no See you at seven)" >> $R; said >> $R
+sleep 4; W() { adb logcat -d -s FAKEWATCH:I | grep FAKEWATCH: | sed 's/.*FAKEWATCH: //'; }; echo "== the band during the reply (nothing may be SHOWn)" >> $R; W >> $R; adb logcat -c; band '{"t":"hi"}'; echo "== list after the reply (no See you at seven)" >> $R; said >> $R
 echo "== after the reply: notifications of that chat (must be 0)" >> $R; adb shell dumpsys notification --noredact | sed -n '/Notification List/,/mArchive/p' | grep -c 'text=.*See you at seven' >> $R
 adb emu sms send 7045550123 "See you at seven?"; sleep 6; adb emu sms send 7045550123 "Bring the cable"; sleep 6
 diary >> $R; echo "== what the band would show: the text, then after the reply only the two new ones" >> $R; adb logcat -b main -d -s FAKEWATCH:I | grep FAKEWATCH: | sed 's/.*FAKEWATCH: //' >> $R
