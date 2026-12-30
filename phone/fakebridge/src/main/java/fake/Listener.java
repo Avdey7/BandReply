@@ -14,4 +14,8 @@ public class Listener extends NotificationListenerService {
         String skip = SameMessage.reasonToSkip(s.getKey(), n, false);
         android.util.Log.i("FAKEWATCH", (skip == null ? "SHOW " : "SKIP (" + skip + ") ") + n.extras.getCharSequence("android.title") + ": " + n.extras.getCharSequence("android.text"));
     }
+    @Override public void onNotificationRemoved(StatusBarNotification s, RankingMap r, int reason) {
+        if (s.getPackageName().contains("messaging") && (s.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) == 0)
+            android.util.Log.i("FAKEWATCH", "REMOVED reason " + reason + " " + s.getNotification().extras.getCharSequence("android.text"));
+    }
 }
