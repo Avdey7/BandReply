@@ -20,7 +20,9 @@ import org.json.JSONObject;
 
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /** Keeps the latest messages that can be answered, in memory only. */
@@ -34,6 +36,14 @@ public final class Inbox extends NotificationListenerService {
     private static final Pattern READ = Pattern.compile("mark (as )?read|прочитан|прочитат", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static volatile Inbox live;
     private static final List<Item> ITEMS = new ArrayList<>();
+    /** What was last answered from the band in each chat: the message's time and text, and the answer itself. */
+    private static final class Answered {
+        final long at; final String text, reply;
+        Answered(long at, String text, String reply) { this.at = at; this.text = text; this.reply = reply; }
+        /** Text messages carry whole seconds, so two of them may share one time. */
+        boolean newer(long when, CharSequence what) { return when > at || (when == at && what != null && !text.isEmpty() && !cut(what.toString(), TEXT).equals(text)); }
+    }
+    private static final Map<String, Answered> ANSWERED = new HashMap<>();
     private static final List<String> DONE = new ArrayList<>();
     private static final SecureRandom RANDOM = new SecureRandom();
     /** When the band app last spoke: new messages are pushed only while it is likely open. */
@@ -120,7 +130,10 @@ public final class Inbox extends NotificationListenerService {
             List<Notification.MessagingStyle.Message> all = Notification.MessagingStyle.Message.getMessagesFromBundleArray(past);
             if (!all.isEmpty()) {
                 Notification.MessagingStyle.Message last = all.get(all.size() - 1);
-                if (last.getSenderPerson() == null) return null;   // our own reply, shown back by the messaging app
+                if (last.getSenderPerson() == null) {   // our own reply, shown back by the messaging app
+                    last = crossed(s.getKey(), all);
+                    if (last == null) return null;
+                }
                 if (last.getText() != null) text = last.getText();
                 at = last.getTimestamp();
             }
@@ -142,6 +155,19 @@ public final class Inbox extends NotificationListenerService {
             while (ITEMS.size() > MAX) ITEMS.remove(ITEMS.size() - 1);
         }
         return i;
+    }
+
+    /** A message that crossed with an answer from the band is sorted before that answer. It is new all the same. Null if there is none. */
+    private static Notification.MessagingStyle.Message crossed(String key, List<Notification.MessagingStyle.Message> all) {
+        Answered a;
+        synchronized (ITEMS) { a = ANSWERED.get(key); }
+        if (a == null) return null;
+        for (int i = all.size() - 1; i >= 0; i--) {
+            Notification.MessagingStyle.Message m = all.get(i);
+            if (m.getSenderPerson() != null) return a.newer(m.getTimestamp(), m.getText()) ? m : null;
+            if (!a.reply.contentEquals(String.valueOf(m.getText()).trim())) return null;   // answered on the phone since
+        }
+        return null;
     }
 
     private static Notification.Action replyOf(Notification n) {
@@ -181,7 +207,7 @@ public final class Inbox extends NotificationListenerService {
         Item item = null;
         synchronized (ITEMS) { for (Item i : ITEMS) if (i.id.equals(id)) item = i; if (item != null) ITEMS.remove(item); }
         if (item == null) return;
-        StatusBarNotification s = seen(item.key, item.at);
+        StatusBarNotification s = seen(item.key, new Answered(item.at, item.text, ""));
         Inbox me = live;
         if (s != null && me != null) me.cancelNotification(s.getKey());
         Bridge.note(c, "Removed on the band");
@@ -195,21 +221,22 @@ public final class Inbox extends NotificationListenerService {
 
     /**
      * An answered chat is done: mark it as read with its own button, then clear it from the phone, and so from the band.
-     * Not if something newer has come in since: that has not been seen yet.
+     * Not if something newer has come in since: that has not been seen yet. "Mark as read" covers the whole chat, with a message
+     * that is only just arriving too, so it is pressed at once, and not at all where answering already marks the chat (Google Messages).
      */
-    private static void finish(String key, long answered) {
+    private static void finish(String key, Answered answered) {
         Handler h = new Handler(Looper.getMainLooper());
-        // The messaging app first redraws the notification with the answer in it, so give it a moment.
         h.postDelayed(() -> {
             StatusBarNotification s = seen(key, answered);
-            if (s == null || s.getNotification().actions == null) return;
+            if (s == null || s.getNotification().actions == null || s.getPackageName().equals("com.google.android.apps.messaging")) return;
             for (Notification.Action a : s.getNotification().actions) {
                 if (a.actionIntent == null || a.getRemoteInputs() != null) continue;
                 if (a.getSemanticAction() != Notification.Action.SEMANTIC_ACTION_MARK_AS_READ && !READ.matcher(String.valueOf(a.title)).find()) continue;
                 try { a.actionIntent.send(); } catch (PendingIntent.CanceledException e) { /* already gone */ }
                 return;
             }
-        }, 1500);
+        }, 250);
+        // The messaging app first redraws the notification with the answer in it, so give it a moment.
         h.postDelayed(() -> {
             StatusBarNotification s = seen(key, answered);
             Inbox me = live;
@@ -218,13 +245,19 @@ public final class Inbox extends NotificationListenerService {
     }
 
     /** The chat's notification, if it is still there and holds nothing newer than the answered message. */
-    private static StatusBarNotification seen(String key, long answered) {
+    private static StatusBarNotification seen(String key, Answered answered) {
         Inbox me = live;
         StatusBarNotification[] one = me == null ? null : me.getActiveNotifications(new String[] {key});
         if (one == null || one.length == 0) return null;
-        Parcelable[] past = one[0].getNotification().extras.getParcelableArray(Notification.EXTRA_MESSAGES);
-        if (past != null) for (Notification.MessagingStyle.Message m : Notification.MessagingStyle.Message.getMessagesFromBundleArray(past))
-            if (m.getSenderPerson() != null && m.getTimestamp() > answered) return null;
+        Bundle x = one[0].getNotification().extras;
+        Parcelable[] past = x.getParcelableArray(Notification.EXTRA_MESSAGES);
+        if (past == null) {   // no history to look at: it may only go if it still shows the answered message, or the answer
+            CharSequence text = x.getCharSequence(Notification.EXTRA_TEXT);
+            String now = text == null ? "" : cut(text.toString(), TEXT);
+            return now.equals(answered.text) || (!answered.reply.isEmpty() && now.endsWith(cut(answered.reply, TEXT))) ? one[0] : null;
+        }
+        for (Notification.MessagingStyle.Message m : Notification.MessagingStyle.Message.getMessagesFromBundleArray(past))
+            if (m.getSenderPerson() != null && answered.newer(m.getTimestamp(), m.getText())) return null;
         return one[0];
     }
 
@@ -243,11 +276,13 @@ public final class Inbox extends NotificationListenerService {
         Intent fill = new Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
         RemoteInput.addResultsToIntent(item.reply.getRemoteInputs(), fill, answer);
         RemoteInput.setResultsSource(fill, RemoteInput.SOURCE_FREE_FORM_INPUT);
+        long answered = at > 0 ? at : item.at;   // what was on the band while typing, not what may have come in since
+        Answered mark = new Answered(answered, answered == item.at ? item.text : "", text);
+        synchronized (ITEMS) { ANSWERED.put(item.key, mark); }
         try {
             item.reply.actionIntent.send(c, 0, fill);
-            long answered = at > 0 ? at : item.at;   // what was on the band while typing, not what may have come in since
             synchronized (ITEMS) { ITEMS.removeIf(i -> i.id.equals(id) && i.at <= answered); }
-            if (Bridge.prefs(c).getBoolean("done", true)) finish(item.key, answered);
+            if (Bridge.prefs(c).getBoolean("done", true)) finish(item.key, mark);
             return null;
         } catch (PendingIntent.CanceledException e) {
             synchronized (ITEMS) { DONE.remove(nonce); }

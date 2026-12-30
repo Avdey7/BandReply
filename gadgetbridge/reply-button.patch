@@ -1,5 +1,5 @@
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java
-index 2a8c9d1..65fa133 100644
+index 2a8c9d1..2b6c9a1 100644
 --- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java
 +++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java
 @@ -483,6 +483,17 @@ public class NotificationListener extends NotificationListenerService {
@@ -28,6 +28,28 @@ index 2a8c9d1..65fa133 100644
          mPackageLookup.add(notificationSpec.getId(), sbn.getPackageName()); // for MUTE
  
          if (notificationSpec.getPicturePath() != null) {
+@@ -837,6 +849,10 @@ public class NotificationListener extends NotificationListenerService {
+         } else if (extras.containsKey(Notification.EXTRA_TEXT)) {
+             contentCS = extras.getCharSequence(NotificationCompat.EXTRA_TEXT);
+         }
++        final CharSequence crossed = SameMessage.textBeforeOwn(notification);
++        if (crossed != null) {
++            contentCS = crossed;
++        }
+         if (contentCS != null) {
+             notificationSpec.setBody(sanitizeUnicode(contentCS.toString()));
+         }
+@@ -1199,6 +1215,10 @@ public class NotificationListener extends NotificationListenerService {
+     }
+ 
+     private boolean shouldIgnoreRepeatPrevention(StatusBarNotification sbn) {
++        // One time per app would drop a message that was sent a moment before one from another chat.
++        if (SameMessage.handles(sbn.getNotification())) {
++            return true;
++        }
+         if (isFitnessApp(sbn)) {
+             return true;
+         }
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java
 index ce2d7d9..c3895be 100644
 --- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiNotificationService.java

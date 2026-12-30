@@ -42,21 +42,50 @@ public final class SameMessage {
         return IDS.get(key);
     }
 
-    /** Null if the notification brings something new, and it then counts as shown. Otherwise the reason to skip it. */
+    /**
+     * Null if the notification brings something new, and it then counts as shown. Otherwise the reason to skip it.
+     * A message that crossed with the user's reply is sorted before that reply, so look past the user's own messages.
+     */
     public static synchronized String reasonToSkip(final String key, final Notification notification, final boolean hasPicture) {
         final NotificationCompat.MessagingStyle style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification);
-        if (style == null) return null;
-        final List<NotificationCompat.MessagingStyle.Message> messages = style.getMessages();
-        if (messages.isEmpty()) return null;
-        final NotificationCompat.MessagingStyle.Message last = messages.get(messages.size() - 1);
+        if (style == null || style.getMessages().isEmpty()) return null;
+        final int at = newestReceived(style);
+        if (at < 0) return "own message";
 
-        final Person from = last.getPerson();
-        if (from == null || (from.getKey() != null && from.getKey().equals(style.getUser().getKey()))) return "own message";
-
-        final String now = last.getTimestamp() + "|" + hasPicture + "|" + last.getText();
-        if (now.equals(SHOWN.get(key))) return "already shown";
+        final NotificationCompat.MessagingStyle.Message newest = style.getMessages().get(at);
+        final String message = newest.getTimestamp() + "|" + newest.getText() + "|";
+        final String now = message + hasPicture;
+        final String before = SHOWN.get(key);
+        if (at < style.getMessages().size() - 1) {
+            if (before == null) SHOWN.put(key, now);
+            if (before == null || before.startsWith(message)) return "own message";
+        }
+        if (now.equals(before)) return "already shown";
         SHOWN.remove(key);
         SHOWN.put(key, now);
         return null;
+    }
+
+    /** The text to show if the last message of the chat is the user's own, else null. */
+    public static CharSequence textBeforeOwn(final Notification notification) {
+        final NotificationCompat.MessagingStyle style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification);
+        if (style == null) return null;
+        final int at = newestReceived(style);
+        return at < 0 || at == style.getMessages().size() - 1 ? null : style.getMessages().get(at).getText();
+    }
+
+    /** A chat, whose messages are compared one by one here. */
+    public static boolean handles(final Notification notification) {
+        final NotificationCompat.MessagingStyle style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification);
+        return style != null && !style.getMessages().isEmpty();
+    }
+
+    private static int newestReceived(final NotificationCompat.MessagingStyle style) {
+        final List<NotificationCompat.MessagingStyle.Message> messages = style.getMessages();
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            final Person from = messages.get(i).getPerson();
+            if (from != null && (from.getKey() == null || !from.getKey().equals(style.getUser().getKey()))) return i;
+        }
+        return -1;
     }
 }

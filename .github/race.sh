@@ -14,18 +14,19 @@ adb emu sms send 7045550100 "Warm up"; for i in $(seq 40); do adb shell dumpsys 
 adb root > /dev/null; sleep 5
 round() { # number, seconds between the reply and the next message
   local N=70455501$1; adb logcat -c
-  adb emu sms send $N "First $1" > /dev/null; sleep 5; band '{"t":"hi"}'; sleep 2
-  local ID=$(said | tail -1 | grep -o "\"id\":\"[0-9a-f]*\",\"who\":\"[^\"]*\",\"text\":\"First $1" | cut -d'"' -f4)
-  band "{\"t\":\"send\",\"id\":\"$ID\",\"n\":\"n$1$3\",\"text\":\"Answer $1\"}"; sleep $2
-  adb emu sms send $N "Second $1" > /dev/null; sleep 9
+  adb emu sms send $N "First ${WORDS[$1-10]}" > /dev/null; sleep 5; band '{"t":"hi"}'; sleep 2
+  local ID=$(said | tail -1 | grep -o "\"id\":\"[0-9a-f]*\",\"who\":\"[^\"]*\",\"text\":\"First ${WORDS[$1-10]}" | cut -d'"' -f4)
+  band "{\"t\":\"send\",\"id\":\"$ID\",\"n\":\"n$1$3\",\"text\":\"Answer\"}"; sleep $2
+  adb emu sms send $N "Second ${WORDS[$1-10]}" > /dev/null; sleep 9
   local W=$(adb logcat -d -v time -s FAKEWATCH:I | grep FAKEWATCH | sed 's/^[0-9-]* //; s/I.FAKEWATCH([ 0-9]*)://')
-  local SHOWN=LOST; echo "$W" | grep -q "SHOW .*Second $1" && SHOWN=shown
-  local ON=gone; adb shell dumpsys notification --noredact | sed -n '/Notification List/,/mArchive/p' | grep -q "text=Second $1" && ON=there
-  band '{"t":"hi"}'; sleep 2; local L=missing; said | tail -1 | grep -q "Second $1" && L=listed
+  local SHOWN=LOST; echo "$W" | grep -q "SHOW .*Second ${WORDS[$1-10]}" && SHOWN=shown
+  local ON=gone; adb shell dumpsys notification --noredact | sed -n '/Notification List/,/mArchive/p' | grep -q "text=Second ${WORDS[$1-10]}" && ON=there
+  band '{"t":"hi"}'; sleep 2; local L=missing; said | tail -1 | grep -q "Second ${WORDS[$1-10]}" && L=listed
   echo "== $3 wait $2: $SHOWN on the band, $ON on the phone, $L in the app" >> $R; echo "$W" >> $R
 }
-n=10; for d in 0 0.4 0.8 1.1 1.4 1.7 2 2.4 2.8 3.2; do round $n $d now; n=$((n+1)); done
+WORDS=(apple bread cheese dinner eggs fish grapes honey icing juice kiwi lemon mango noodles olives pasta)
+n=10; for d in 0 0.2 0.4 0.6 0.8 1 1.2 1.4 1.7 2 2.4 2.8 3.2; do round $n $d now; n=$((n+1)); done
 # The same without our own "mark as read and clear": what the messaging app does by itself.
 adb shell "sed -i 's#</map>#<boolean name=\"done\" value=\"false\" /></map>#' /data/data/$P/shared_prefs/bandreply.xml"; adb shell kill -9 \$\(pidof $P\); sleep 8
-for d in 0 0.8 1.6; do round $n $d plain; n=$((n+1)); done
+for d in 0.4 1.2; do round $n $d plain; n=$((n+1)); done
 echo "== texts on the phone" >> $R; adb shell "content query --uri content://sms --projection address:type:read:body" >> $R 2>&1; true

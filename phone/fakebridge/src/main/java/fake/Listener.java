@@ -12,7 +12,7 @@ public class Listener extends NotificationListenerService {
         Notification n = s.getNotification();
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0 || !s.getPackageName().contains("messaging")) return;
         String skip = SameMessage.reasonToSkip(s.getKey(), n, false);
-        android.util.Log.i("FAKEWATCH", (skip == null ? "SHOW " : "SKIP (" + skip + ") ") + n.extras.getCharSequence("android.title") + ": " + n.extras.getCharSequence("android.text"));
+        android.util.Log.i("FAKEWATCH", (skip == null ? "SHOW " : "SKIP (" + skip + ") ") + n.extras.getCharSequence("android.title") + ": " + (SameMessage.textBeforeOwn(n) != null ? SameMessage.textBeforeOwn(n) : n.extras.getCharSequence("android.text")));
     }
     @Override public void onNotificationRemoved(StatusBarNotification s, RankingMap r, int reason) {
         if (s.getPackageName().contains("messaging") && (s.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) == 0)
